@@ -1,6 +1,6 @@
 # Data quality
 
-Generated 2026-11-26 03:44 CST by `python -m analysis.quality` from the collected data. Rerun it to refresh every figure.
+Generated 2026-11-29 23:27 CST by `python -m analysis.quality` from the collected data. Rerun it to refresh every figure.
 
 ## Feed availability
 
@@ -8,8 +8,8 @@ Polls run every 30 s. Availability is successful polls over expected polls betwe
 
 | feed | first poll | last poll | expected polls | successful | failed | availability % | stale % | median feed age s | p90 feed age s |
 |---|---|---|---|---|---|---|---|---|---|
-| trip_updates | Fri Nov 20 14:51 | Thu Nov 26 03:44 | 15,945 | 15,815 | 129 | 99.2 | 0.0 | 15.3 | 27.4 |
-| vehicle_positions | Fri Nov 20 14:51 | Thu Nov 26 03:44 | 15,945 | 15,931 | 12 | 99.9 | 0.0 | 14.8 | 27.1 |
+| trip_updates | Fri Nov 20 14:51 | Sun Nov 29 23:27 | 26,952 | 26,747 | 203 | 99.2 | 0.0 | 15.6 | 27.3 |
+| vehicle_positions | Fri Nov 20 14:51 | Sun Nov 29 23:27 | 26,952 | 26,935 | 14 | 99.9 | 0.0 | 15.2 | 27.0 |
 
 ### Gaps longer than 90 s
 
@@ -30,50 +30,59 @@ Polls run every 30 s. Availability is successful polls over expected polls betwe
 | trip_updates | Wed Nov 25 07:37 | Wed Nov 25 07:39 | 2.0 | HTTP 404, HTTP 500 |
 | vehicle_positions | Wed Nov 25 07:54 | Wed Nov 25 07:56 | 2.0 | HTTP 500 |
 | trip_updates | Thu Nov 26 00:51 | Thu Nov 26 00:55 | 3.5 | HTTP 404, HTTP 500 |
+| trip_updates | Thu Nov 26 18:49 | Thu Nov 26 18:54 | 5.5 | HTTP 404, HTTP 500 |
+| trip_updates | Fri Nov 27 11:10 | Fri Nov 27 11:12 | 2.0 | HTTP 500 |
+| trip_updates | Fri Nov 27 11:13 | Fri Nov 27 11:22 | 9.0 | HTTP 404, HTTP 500 |
+| trip_updates | Sat Nov 28 04:31 | Sat Nov 28 04:33 | 2.0 | HTTP 500 |
+| trip_updates | Sat Nov 28 04:33 | Sat Nov 28 04:35 | 1.5 | HTTP 500 |
+| trip_updates | Sat Nov 28 04:35 | Sat Nov 28 04:43 | 8.0 | HTTP 404, HTTP 500 |
+| trip_updates | Sat Nov 28 21:27 | Sat Nov 28 21:29 | 1.5 | HTTP 500 |
+| trip_updates | Sat Nov 28 21:29 | Sat Nov 28 21:31 | 2.0 | HTTP 404, HTTP 500 |
+| trip_updates | Sun Nov 29 14:43 | Sun Nov 29 14:47 | 3.5 | HTTP 404, HTTP 500 |
 
 ## Field completeness
 
 ### Vehicle positions
 
-4,287,818 vehicle pings stored.
+7,145,756 vehicle pings stored.
 
 | field | % filled |
 |---|---|
 | trip_id | 100.0 |
 | route_id | 100.0 |
-| direction_id | 71.0 |
+| direction_id | 70.9 |
 | start_date | 100.0 |
 | latitude | 100.0 |
 | bearing | 89.8 |
-| speed_mps | 62.1 |
+| speed_mps | 61.9 |
 | current_stop_sequence | 100.0 |
 | stop_id | 100.0 |
-| current_status | 2.6 |
-| occupancy_status | 41.0 |
+| current_status | 2.7 |
+| occupancy_status | 41.7 |
 
 ### Trip updates and alerts
 
 | measure | value |
 |---|---|
-| trip-update rows stored (changes only) | 5,187,884 |
-| % rows with no trip_id | 13.2 |
+| trip-update rows stored (changes only) | 8,665,444 |
+| % rows with no trip_id | 13.6 |
 | % rows with an arrival time | 3.9 |
 | % rows with a departure time | 96.2 |
-| % rows with a departure delay | 93.1 |
-| trips announced as cancelled | 67 |
-| skipped-stop predictions | 18,620 |
-| distinct service alerts | 100 |
-| alerts with no real end date (year 3000 placeholder) | 9 |
+| % rows with a departure delay | 93.2 |
+| trips announced as cancelled | 98 |
+| skipped-stop predictions | 29,091 |
+| distinct service alerts | 140 |
+| alerts with no real end date (year 3000 placeholder) | 11 |
 | alert effects seen | DETOUR, MODIFIED_SERVICE, NO_SERVICE, STOP_MOVED |
 
 ## Schedule and live feed consistency
 
 | check | distinct IDs seen | found in schedule | % |
 |---|---|---|---|
-| vehicle trip_ids in schedule | 24,772 | 24,739 | 99.9 |
+| vehicle trip_ids in schedule | 30,208 | 30,166 | 99.9 |
 | vehicle route_ids in schedule | 238 | 234 | 98.3 |
-| vehicle stop_ids in schedule | 2,218 | 2,214 | 99.8 |
-| trip-update trip_ids in schedule | 24,863 | 24,828 | 99.9 |
+| vehicle stop_ids in schedule | 2,591 | 2,587 | 99.8 |
+| trip-update trip_ids in schedule | 30,354 | 30,312 | 99.9 |
 
 The schedule covers ETS and its regional partners. Headline figures in the analysis use ETS routes only; partner agencies are reported separately.
 
@@ -91,16 +100,17 @@ Scheduled routes that never appear in the live vehicle feed:
 
 | route | name | scheduled trips excluded |
 |---|---|---|
-| Valley | Valley Line | 1,176 |
-| Capital | Capital Line | 986 |
-| Metro | Metro Line | 723 |
-| 1 | Leduc - Nisku - Edmonton | 60 |
-| 540 | Beaumont to Edmonton | 60 |
-| 10 | Leduc - Nisku - EIA | 58 |
+| Valley | Valley Line | 2,368 |
+| Capital | Capital Line | 1,963 |
+| Metro | Metro Line | 1,384 |
+| 10 | Leduc - Nisku - EIA | 171 |
+| 540 | Beaumont to Edmonton | 168 |
+| 1 | Leduc - Nisku - Edmonton | 132 |
 | 10 | Leduc - Nisku - Eia | 58 |
 | 540 | Beaumont To Edmonton | 44 |
 | 671 | Alex Janvier - Wem | 2 |
 | 628 | Steele Heights - Cy Becker | 1 |
+| 440S | SCHOOL SPECIAL | 1 |
 
 ## Method validation
 
@@ -108,43 +118,43 @@ Inferred stop passage times compared with the departure times ETS reports for st
 
 | compared | median | p10 | p90 | % within 60 s |
 |---|---|---|---|---|
-| 633,434 | 8.8 | -55.9 | 94.7 | 72.3 |
+| 1,274,696 | 8.9 | -57.2 | 94.8 | 71.9 |
 
 The same comparison split by group. A group whose median sits far from the others would point to a bias in the method for that kind of stop or service:
 
 | split | group | compared | median | p10 | p90 | % within 60 s |
 |---|---|---|---|---|---|---|
-| period | other times | 429,554 | 7.0 | -54.3 | 82.8 | 75.3 |
-| period | weekday peak | 203,880 | 14.1 | -59.7 | 121.2 | 66.0 |
-| position | first stop | 18,003 | -25.8 | -96.9 | 7.7 | 75.3 |
-| position | other stops | 615,431 | 10.1 | -54.0 | 95.9 | 72.2 |
-| route type | express | 15,576 | 1.5 | -153.4 | 173.3 | 50.2 |
-| route type | regular | 617,858 | 9.0 | -54.3 | 93.4 | 72.9 |
-| timepoint | not a timepoint | 593,366 | 9.9 | -54.4 | 95.4 | 72.3 |
-| timepoint | timepoint | 40,068 | 0.1 | -75.3 | 82.0 | 72.9 |
+| period | other times | 832,153 | 6.7 | -57.5 | 82.4 | 74.7 |
+| period | weekday peak | 442,543 | 14.2 | -56.6 | 118.7 | 66.8 |
+| position | first stop | 36,728 | -26.0 | -101.3 | 7.8 | 74.7 |
+| position | other stops | 1,237,968 | 10.2 | -55.2 | 95.9 | 71.9 |
+| route type | express | 34,069 | 2.0 | -146.5 | 170.0 | 51.2 |
+| route type | regular | 1,240,627 | 9.0 | -55.5 | 93.4 | 72.5 |
+| timepoint | not a timepoint | 1,192,518 | 10.0 | -55.7 | 95.4 | 72.0 |
+| timepoint | timepoint | 82,178 | 0.1 | -79.6 | 83.8 | 71.7 |
 
 On-time performance of ETS routes under Edmonton's 2009 Transit Service Standards (policy C539): departures from timepoints 0 to 3 minutes late with no early departures, and arrivals 5 minutes early to 1 minute late, each against a 90% target. The current policy (C539A) does not define on-time performance. Because inferred times carry measurement error, the last column allows 30 s either side.
 
 | measure | events | % on time | % early | % late | % on time allowing 30 s |
 |---|---|---|---|---|---|
-| all timepoint departures (0 to +3 min) | 92,139 | 51.3 | 30.5 | 18.2 | 70.5 |
-| first-stop departures (0 to +3 min) | 32,567 | 61.1 | 27.5 | 11.4 | 81.1 |
-| other timepoint departures (0 to +3 min) | 59,572 | 45.9 | 32.2 | 21.9 | 64.7 |
-| final-stop arrivals (-5 to +1 min) | 5,026 | 52.0 | 6.7 | 41.3 | 58.0 |
+| all timepoint departures (0 to +3 min) | 184,014 | 51.7 | 30.2 | 18.1 | 70.8 |
+| first-stop departures (0 to +3 min) | 65,770 | 61.1 | 27.9 | 11.0 | 81.2 |
+| other timepoint departures (0 to +3 min) | 118,244 | 46.5 | 31.5 | 22.0 | 65.0 |
+| final-stop arrivals (-5 to +1 min) | 10,033 | 52.5 | 6.8 | 40.7 | 58.7 |
 
-1,286,008 stop passages inferred; 98.8% fall within a crossing window of 120 s or less and count toward on-time performance.
+2,575,194 stop passages inferred; 98.9% fall within a crossing window of 120 s or less and count toward on-time performance.
 
 Scheduled trips by delivery status:
 
 | status | trips |
 |---|---|
-| ran | 39,584 |
+| ran | 80,165 |
 | no_data | 6,822 |
-| not_in_feed | 3,168 |
-| missing | 776 |
-| tracked_not_matched | 684 |
-| partial | 620 |
-| cancelled | 35 |
+| not_in_feed | 6,292 |
+| missing | 1,707 |
+| tracked_not_matched | 1,254 |
+| partial | 1,093 |
+| cancelled | 61 |
 
 ## Issues found and how they were handled
 
