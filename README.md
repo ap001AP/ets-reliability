@@ -1,25 +1,81 @@
 # ETS Reliability
 
-How reliable is Edmonton Transit, really? This project collects Edmonton Transit Service's live GTFS Realtime feeds, stores every bus position and arrival prediction in PostgreSQL, and measures on-time performance and bus bunching against the published schedule.
+How reliable is Edmonton's bus service, really? This project collects Edmonton Transit Service's live GTFS Realtime feeds every 30 seconds, times every bus at every stop from its GPS positions, and measures on-time performance, bus bunching and missed trips against the published schedule and against Edmonton's own service standard.
 
-**Status:** collecting data; Stage 2 (analysis) in progress. The Tableau dashboard comes next.
+**[View the dashboard on Tableau Public →](https://public.tableau.com/app/profile/abhi.patel2820/viz/ETSBusReliability/Overview)**
 
-**Scope:** the schedule and live feed include ETS's regional partners (Strathcona County, St. Albert, Spruce Grove, Fort Saskatchewan, Leduc and Beaumont). Routes are tagged by agency from `agency.txt`; headline figures cover ETS buses only, and partner agencies are reported separately. ETS's LRT lines are not in the live feed, so train service is not measured.
+![Overview page](docs/img/overview.png)
 
-## Stage 1 — Collector
+## Findings
+
+Nine days of ETS bus service, Friday Nov 20 to Saturday Nov 28, 2026: 2.4 million timed departures across ETS's bus network.
+
+| Measure | Result |
+|---|---|
+| On time (1 min early to 5 min late) | **73.6%** of departures; 14.5% early, 11.9% late |
+| ETS 2009 service standard (timepoints, 0 to +3 min, 90% target) | **51.7%**; 70.8% allowing 30 s for measurement error |
+| Bunched buses on frequent service | **3.6%** of departures; riders wait **65 s** longer on average than the schedule implies |
+| Scheduled trips that never appeared and were not announced as cancelled | **2.2%** |
+
+- **Early running is as big a problem as lateness.** More departures leave early than late, and a bus that leaves early strands riders who arrive on time. On the least reliable routes, mostly express routes, early departures are often the larger share.
+- **Weekday afternoons are the weak spot.** On-time performance drops through 3 to 6 pm on weekdays; weekends are steadier.
+- **Delay carries from trip to trip.** On route 127, the afternoon buses left their first stop already late on every trip: the delay came from the trip before, and with no slack at the end of the line it never cleared.
+- **Bunching is concentrated.** Network-wide it is rare, but on the most bunched trunk routes about one bus in ten leaves on the tail of the one in front.
+
+The measurement was checked against ETS's own records: across 1.27 million departures, the GPS-inferred times sit a median of **8.9 s** from the departure times ETS reports, and 71.9% are within 60 s.
+
+## Dashboard
+
+Six pages, connected by a route-line navigation bar:
+
+| Page | Question |
+|---|---|
+| Overview | How reliable was service overall, day by day, and which routes are worst? |
+| Routes | How does every route rank, and is a route late, unevenly spaced, or both? |
+| When | At what hours and on which days does reliability break down? |
+| Where | Where along a route does delay start and build? (stop-level delay map) |
+| Stories | Route 56 bunching at Century Park; route 127's carried-over delay |
+| About | How the numbers were measured and validated, feed uptime, and every data issue found |
+
+Picking a route on one page carries it to the others.
+
+| | |
+|---|---|
+| ![Routes page](docs/img/routes.png) | ![Where page](docs/img/where.png) |
+| ![When page](docs/img/when.png) | ![Stories page](docs/img/stories.png) |
+
+## Limitations
+
+- **A short window in late November.** Enough to demonstrate the method and find patterns; not enough to describe seasonal performance or winter storms. The collector is built to run indefinitely.
+- **Measured, not reported, times.** Departures are inferred from GPS pings every 30 s, so individual times carry measurement error (see the validation above). ETS's own on-time figures come from its internal vehicle-tracking system and may differ.
+- **Bus service only.** ETS's LRT lines and some regional routes are not in the live vehicle feed.
+- **No ridership.** The analysis shows when and where service is unreliable, not how many riders were affected or why (traffic, dwell time or schedule design).
+- **School specials** (600-series routes) run to bell times rather than a timetable; they are labelled separately and kept out of route rankings.
+
+## How it works
+
+```
+ETS GTFS-RT feeds ──► collector (every 30 s) ──► PostgreSQL ◄── static GTFS schedule
+                                                    │
+                          GPS-to-shape matching, stop passages, headways, trip status
+                                                    │
+                              data-quality report ──┴──► CSV extracts ──► Tableau Public
+```
+
+**Stack:** Python (requests, protobuf, numpy, psycopg 3), PostgreSQL 16 in Docker, pytest, Tableau Public.
+
+### Stage 1: Collector
 
 A Python poller reads three ETS feeds and archives the static schedule:
 
 | Feed | Interval | Stored as |
 |---|---|---|
 | Vehicle positions | 30 s | `rt.vehicle_positions` (one row per new vehicle ping) |
-| Trip updates | 30 s | `rt.trip_updates` (per trip: last passed stop + next stop) |
+| Trip updates | 30 s | `rt.trip_updates` (per trip: last passed stop + next stop; stored only when a prediction changes) |
 | Service alerts | 5 min | `rt.alerts` (first and last seen) |
 | Static GTFS zip | 6 h | `archive/static/` (only when the file changes) |
 
 Every poll, including failures and unchanged ("stale") feeds, is written to `rt.poll_log`, so data gaps can be measured, not guessed.
-
-## Run it
 
 ```bash
 docker compose up -d --build
@@ -34,7 +90,7 @@ pip install -r requirements.txt
 python -m collector.inspect_feed
 ```
 
-## Stage 2 — Schedule
+### Stage 2: Schedule and analysis
 
 The static GTFS zip archived by the collector is loaded into a versioned `gtfs` schema (one `feed_id` per snapshot, so schedule changes during the collection window are kept apart). `gtfs.service_days` expands the service calendar with holiday exceptions, and `gtfs.service_ts()` turns GTFS times (including times past 24:00) into real timestamps.
 
@@ -44,7 +100,9 @@ python -m gtfs_static.load --all --check
 
 `--check` prints row counts, the service-date range, and how many realtime trip, route and stop IDs match the schedule.
 
-### Stop passages
+**Scope:** the schedule and live feed include ETS's regional partners (Strathcona County, St. Albert, Spruce Grove, Fort Saskatchewan, Leduc and Beaumont). Routes are tagged by agency from `agency.txt`; headline figures cover ETS buses only, and partner agencies are reported separately.
+
+#### Stop passages
 
 Stop passage times come from GPS positions matched to each trip's route shape, not from the feed's stop-sequence field. That field proved unreliable: while a bus is between stops, ETS often reports the trip's final stop as the next stop, then snaps back at the next real stop (see `sql/diagnostics/passage_bias.sql`).
 
@@ -60,27 +118,35 @@ python -m analysis.build --check
 
 `--check` reports the share of pings matched to the route, and compares inferred passage times with the departure times ETS itself reports for stops already passed.
 
-### ETS's own standard
+#### ETS's own standard
 
 Alongside the industry-style window, `analysis.ets_standard_events` applies Edmonton's 2009 Transit Service Standards (policy C539): departures from timepoints 0 to 3 minutes late with no early departures, and final-stop arrivals 5 minutes early to 1 minute late, each against a 90% target. Because inferred times carry measurement error, every figure is also reported allowing 30 seconds either side. The current policy (C539A) does not define on-time performance, so this is the most recent published definition rather than ETS's present internal one.
 
-### Bus bunching
+#### Bus bunching
 
 For every observed bus at every stop, `analysis.headways` compares the actual gap to the previous bus (same route, direction and stop) with that trip's scheduled gap. On frequent service (scheduled every 15 minutes or better), a bus is **bunched** if it arrives within 25% of the scheduled gap and leaves a **gap** if it arrives more than 150% of it later. Routes are also scored on headway variability and **excess wait time**: the extra average wait riders face because buses are unevenly spaced.
 
 If a tracked bus has no recorded passage at a stop, the pair around it is dropped rather than counted as a false gap. Trips that never appeared at all stay in, because riders did wait through those gaps.
 
-### Ghost buses
+#### Ghost buses
 
-`analysis.trip_status` gives every scheduled trip one status: **ran** (observed at half its stops or more), **partial**, **cancelled** (announced in the trip-update feed), **tracked_not_matched** (in the vehicle feed but never matched to stops on its route), **missing** (scheduled, never seen, never announced), or **no_data**. A trip is only judged if the collector received at least 80% of expected vehicle polls during its scheduled time, so collector downtime and ETS feed outages are never counted as ghost buses.
+`analysis.trip_status` gives every scheduled trip one status: **ran** (observed at half its stops or more), **partial**, **cancelled** (announced in the trip-update feed), **tracked_not_matched** (in the vehicle feed but never matched to stops on its route), **missing** (scheduled, never seen, never announced), **not_in_feed** (a route that never appears in the live feed), or **no_data**. A trip is only judged if the collector received at least 80% of expected vehicle polls during its scheduled time, so collector downtime and ETS feed outages are never counted as ghost buses.
 
-## Stage 3 — Tableau extracts
+### Stage 3: Tableau extracts
 
 ```bash
-python -m analysis.export
+python -m analysis.export --to YYYY-MM-DD
 ```
 
-Writes ETS-only CSVs to `exports/` (network by day, routes, route × weekday × hour, stops with coordinates, route lines, bus spacing at timepoints and transit centres, and every scheduled trip's delivery status), plus a partner-agency summary and a generated data dictionary in [`exports/README.md`](exports/README.md). Each file carries counts alongside percentages so Tableau can aggregate correctly. The CSVs are regenerated rather than committed.
+Writes ETS-only CSVs to `exports/` (network summary and by day, routes, route × weekday × hour, stop delays with coordinates, route lines, a two-layer map table, bus spacing at timepoints and transit centres, every scheduled trip's delivery status, and stop-by-stop passages for the story routes), plus a partner-agency summary and a generated data dictionary in `exports/README.md`. Routes are labelled Regular, Express (number ends in X) or School (600-series specials). Each file carries counts alongside percentages so Tableau can aggregate correctly. The CSVs are regenerated rather than committed.
+
+### Stage 4: Dashboard
+
+`dashboard/` holds the Tableau theme: `make_backgrounds.py` draws the six page backgrounds (1400 × 1000, City of Edmonton blue, route-line navigation), `LAYOUT.md` gives the position of every chart and control, and `Preferences.tps` adds the colour palettes to Tableau.
+
+```bash
+python dashboard/make_backgrounds.py
+```
 
 ## Data quality
 
@@ -100,6 +166,18 @@ TEST_DATABASE_URL=postgresql://ets:ets@localhost:5432/ets_test pytest   # + data
 
 Database tests drop and recreate schema `rt`, so never point `TEST_DATABASE_URL` at the `ets` database.
 
+## Repository layout
+
+```
+collector/      live-feed poller, database writes, raw archive
+gtfs_static/    versioned schedule loader
+analysis/       GPS-to-shape matching, build, data-quality report, CSV export
+sql/            schemas, staged analysis queries, diagnostics, reports
+dashboard/      Tableau backgrounds, layout guide, colour palettes
+tests/          unit and database tests
+docs/           data-quality report and dashboard screenshots
+```
+
 ## Data source
 
-ETS GTFS and GTFS Realtime feeds from City of Edmonton Open Data, used under the City's open data licence.
+ETS GTFS and GTFS Realtime feeds from City of Edmonton Open Data, used under the City's open data licence. This is an independent analysis and is not affiliated with the City of Edmonton or Edmonton Transit Service.
