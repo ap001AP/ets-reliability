@@ -8,21 +8,21 @@ How reliable is Edmonton's bus service, really? This project collects Edmonton T
 
 ## Findings
 
-Nine days of ETS bus service, Friday Nov 20 to Saturday Nov 28, 2026: 2.4 million timed departures across ETS's bus network.
+Twelve days of ETS bus service, Friday Nov 20 to Tuesday Dec 1, 2026: 3.2 million timed departures across ETS's bus network.
 
 | Measure | Result |
 |---|---|
-| On time (1 min early to 5 min late) | **73.6%** of departures; 14.5% early, 11.9% late |
-| ETS 2009 service standard (timepoints, 0 to +3 min, 90% target) | **51.7%**; 70.8% allowing 30 s for measurement error |
-| Bunched buses on frequent service | **3.6%** of departures; riders wait **65 s** longer on average than the schedule implies |
-| Scheduled trips that never appeared and were not announced as cancelled | **2.2%** |
+| On time (1 min early to 5 min late) | **72.6%** of departures; 14.0% early, 13.4% late |
+| ETS 2009 service standard (timepoints, 0 to +3 min, 90% target) | **51.0%**; 69.9% allowing 30 s for measurement error |
+| Bunched buses on frequent service | **4.1%** of departures; riders wait **71 s** longer on average than the schedule implies |
+| Scheduled trips that never appeared and were not announced as cancelled | **2.1%** |
 
-- **Early running is as big a problem as lateness.** More departures leave early than late, and a bus that leaves early strands riders who arrive on time. On the least reliable routes, mostly express routes, early departures are often the larger share.
+- **Early running is as big a problem as lateness.** Buses left early about as often as they ran late, and a bus that leaves early strands riders who arrive on time. On the least reliable routes, mostly express routes, early departures are often the larger share.
 - **Weekday afternoons are the weak spot.** On-time performance drops through 3 to 6 pm on weekdays; weekends are steadier.
 - **Delay carries from trip to trip.** On route 127, the afternoon buses left their first stop already late on every trip: the delay came from the trip before, and with no slack at the end of the line it never cleared.
 - **Bunching is concentrated.** Network-wide it is rare, but on the most bunched trunk routes about one bus in ten leaves on the tail of the one in front.
 
-The measurement was checked against ETS's own records: across 1.27 million departures, the GPS-inferred times sit a median of **8.9 s** from the departure times ETS reports, and 71.9% are within 60 s.
+The measurement was checked against ETS's own records: across 1.71 million departures, the GPS-inferred times sit a median of **8.8 s** from the departure times ETS reports, and 71.8% are within 60 s.
 
 ## Dashboard
 
