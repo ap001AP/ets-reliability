@@ -158,6 +158,20 @@ def build_pages() -> list[Page]:
         Panel("FEED UPTIME AND OUTAGES", MARGIN, 436, HALF[0], 510, notes="Text or table from data_quality.md"),
         Panel("ISSUES FOUND AND FIXED", MARGIN + HALF[0] + GAP, 436, HALF[1], 510, notes="Text"),
     ]))
+
+    side_x = MARGIN + TWO_THIRDS + GAP
+    cov_w = split(ONE_THIRD, 2)
+    cx = columns(cov_w, side_x)
+    pages.append(Page("Coverage", [
+        Panel("FREQUENT SERVICE WITHIN A 5-MINUTE WALK", MARGIN, 120, TWO_THIRDS, 826,
+              "share of each neighbourhood within 400 m of a frequent stop", notes="neighbourhood_coverage.geojson"),
+        Panel("NEAR FREQUENT SERVICE", cx[0], 120, cov_w[0], 120, "residents within 400 m", "kpi", TEAL,
+              "Big number (BAN)"),
+        Panel("NEAR ANY STOP", cx[1], 120, cov_w[1], 120, "residents within 400 m", "kpi", SKY, "Big number (BAN)"),
+        Panel("NO FREQUENT SERVICE", side_x, 256, ONE_THIRD, 380, "largest residential neighbourhoods",
+              notes="neighbourhood_coverage.geojson table"),
+        Panel("HOW IT'S MEASURED", side_x, 652, ONE_THIRD, 294, "schedule, Wed Nov 25", notes="Text"),
+    ]))
     return pages
 
 

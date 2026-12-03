@@ -75,3 +75,13 @@ Float a Navigation button over each stop, set it to go to that page, and make it
 | VALIDATION | 941 | 168 | 403 | 236 | Text or BANs |
 | FEED UPTIME AND OUTAGES | 56 | 484 | 620 | 446 | Text or table from data_quality.md |
 | ISSUES FOUND AND FIXED | 724 | 484 | 620 | 446 | Text |
+
+## Coverage  (`bg_coverage.png`)
+
+| panel | place sheet at x | y | w | h | suggested content |
+|---|---|---|---|---|---|
+| FREQUENT SERVICE WITHIN A 5-MINUTE WALK | 56 | 168 | 837 | 762 | neighbourhood_coverage.geojson |
+| NEAR FREQUENT SERVICE | 941 | 160 | 177 | 46 | Big number (BAN) |
+| NEAR ANY STOP | 1166 | 160 | 178 | 46 | Big number (BAN) |
+| NO FREQUENT SERVICE | 941 | 304 | 403 | 316 | neighbourhood_coverage.geojson table |
+| HOW IT'S MEASURED | 941 | 700 | 403 | 230 | Text |

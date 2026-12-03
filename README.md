@@ -24,9 +24,24 @@ Twelve days of ETS bus service, Friday Nov 20 to Tuesday Dec 1, 2026: 3.2 millio
 
 The measurement was checked against ETS's own records: across 1.71 million departures, the GPS-inferred times sit a median of **8.8 s** from the departure times ETS reports, and 71.8% are within 60 s.
 
+### Coverage
+
+Reliability only matters if a bus stops near you. A stop counts as **frequent** if it has at least 4 ETS departures in every hour from 7 am to 7 pm on a weekday (all routes combined; school specials excluded).
+
+| Measure | Result |
+|---|---|
+| Residents within 400 m (about a 5-minute walk) of a frequent stop | **42%** (425,000 of 1.01 million) |
+| Residents within 400 m of any stop | **91%** |
+
+- **Frequent service is a central-city and corridor story.** Coverage is high around downtown, the university and the LRT and crosstown corridors, and falls away in the outer suburbs.
+- **Some large neighbourhoods have none.** Summerside (16,760 residents), McConachie, Hollick-Kenyon, The Orchards and Ellerslie have no frequent stop within 400 m, although most residents there are near *some* stop.
+- **A few new suburbs have no fixed-route stop at all.** Cameron Heights, Trumpeter, Starling and Goodridge Corners; some are served by ETS On Demand, which has no fixed stops.
+
+![Coverage page](docs/img/coverage.png)
+
 ## Dashboard
 
-Six pages, connected by a route-line navigation bar:
+Seven pages, connected by a route-line navigation bar:
 
 | Page | Question |
 |---|---|
@@ -35,6 +50,7 @@ Six pages, connected by a route-line navigation bar:
 | When | At what hours and on which days does reliability break down? |
 | Where | Where along a route does delay start and build? (stop-level delay map) |
 | Stories | Route 56 bunching at Century Park; route 127's carried-over delay |
+| Coverage | Which neighbourhoods are within a 5-minute walk of frequent service? |
 | About | How the numbers were measured and validated, feed uptime, and every data issue found |
 
 Picking a route on one page carries it to the others.
@@ -50,6 +66,7 @@ Picking a route on one page carries it to the others.
 - **Measured, not reported, times.** Departures are inferred from GPS pings every 30 s, so individual times carry measurement error (see the validation above). ETS's own on-time figures come from its internal vehicle-tracking system and may differ.
 - **Bus service only.** ETS's LRT lines and some regional routes are not in the live vehicle feed.
 - **No ridership.** The analysis shows when and where service is unreliable, not how many riders were affected or why (traffic, dwell time or schedule design).
+- **Coverage is by area, not address.** Residents are estimated from 2021 census neighbourhood counts, assuming an even spread within each neighbourhood, and the 400 m buffers are straight-line distance rather than walking distance. Frequency comes from one weekday's schedule, not from measured service.
 - **School specials** (600-series routes) run to bell times rather than a timetable; they are labelled separately and kept out of route rankings.
 
 ## How it works
@@ -60,9 +77,11 @@ ETS GTFS-RT feeds ──► collector (every 30 s) ──► PostgreSQL ◄─�
                           GPS-to-shape matching, stop passages, headways, trip status
                                                     │
                               data-quality report ──┴──► CSV extracts ──► Tableau Public
+                                                                                 ▲
+                         stop frequency ──► QGIS coverage ───────────────────────┘
 ```
 
-**Stack:** Python (requests, protobuf, numpy, psycopg 3), PostgreSQL 16 in Docker, pytest, Tableau Public.
+**Stack:** Python (requests, protobuf, numpy, psycopg 3), PostgreSQL 16 in Docker, pytest, QGIS, Tableau Public.
 
 ### Stage 1: Collector
 
@@ -142,11 +161,30 @@ Writes ETS-only CSVs to `exports/` (network summary and by day, routes, route ×
 
 ### Stage 4: Dashboard
 
-`dashboard/` holds the Tableau theme: `make_backgrounds.py` draws the six page backgrounds (1400 × 1000, City of Edmonton blue, route-line navigation), `LAYOUT.md` gives the position of every chart and control, and `Preferences.tps` adds the colour palettes to Tableau.
+`dashboard/` holds the Tableau theme: `make_backgrounds.py` draws the seven page backgrounds (1400 × 1000, City of Edmonton blue, route-line navigation), `LAYOUT.md` gives the position of every chart and control, and `Preferences.tps` adds the colour palettes to Tableau.
 
 ```bash
 python dashboard/make_backgrounds.py
 ```
+
+### Stage 5: Coverage
+
+`sql/reports/stop_frequency.sql` counts each stop's scheduled ETS departures on one weekday and labels it **frequent** (4+ departures in every hour, 7 am to 7 pm), **regular** (24+ departures in that window) or **basic**:
+
+```bash
+docker compose exec -T db psql -U ets -d ets -v day=2026-11-25 < sql/reports/stop_frequency.sql > exports/stop_frequency.csv
+```
+
+The rest is done in QGIS (project in `coverage/coverage.qgz`), in EPSG:3776 (NAD83 / Alberta 3TM) so distances are in metres:
+
+1. Join 2021 census population to the City's neighbourhood boundaries.
+2. Buffer frequent stops, and all stops, by 400 m and dissolve each into one layer.
+3. Overlap analysis: the share of each neighbourhood's area inside each buffer.
+4. Residents covered = neighbourhood population × share covered.
+
+The result, `coverage/neighbourhood_coverage.geojson`, feeds the Coverage page.
+
+![QGIS coverage map](docs/img/coverage_qgis.png)
 
 ## Data quality
 
@@ -174,10 +212,11 @@ gtfs_static/    versioned schedule loader
 analysis/       GPS-to-shape matching, build, data-quality report, CSV export
 sql/            schemas, staged analysis queries, diagnostics, reports
 dashboard/      Tableau backgrounds, layout guide, colour palettes
+coverage/       QGIS project and neighbourhood coverage layer
 tests/          unit and database tests
 docs/           data-quality report and dashboard screenshots
 ```
 
 ## Data source
 
-ETS GTFS and GTFS Realtime feeds from City of Edmonton Open Data, used under the City's open data licence. This is an independent analysis and is not affiliated with the City of Edmonton or Edmonton Transit Service.
+ETS GTFS and GTFS Realtime feeds, and the 2021 Federal Census neighbourhood boundaries and population, all from City of Edmonton Open Data, used under the City's open data licence. This is an independent analysis and is not affiliated with the City of Edmonton or Edmonton Transit Service.

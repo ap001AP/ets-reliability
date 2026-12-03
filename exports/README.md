@@ -1,6 +1,6 @@
 # Tableau extracts
 
-Generated 2026-11-29 23:42 by `python -m analysis.export` for service dates 2026-11-20 to 2026-11-28. Figures cover ETS buses only unless the file says otherwise. Percentages are included for convenience; when combining rows in Tableau, sum the counts and divide (for example SUM(n_on_time) / SUM(events)) so busy routes and quiet routes are weighted correctly.
+Generated 2026-12-02 05:01 by `python -m analysis.export` for service dates 2026-11-20 to 2026-12-01. Figures cover ETS buses only unless the file says otherwise. Percentages are included for convenience; when combining rows in Tableau, sum the counts and divide (for example SUM(n_on_time) / SUM(events)) so busy routes and quiet routes are weighted correctly.
 
 ## network_summary.csv
 
@@ -38,7 +38,7 @@ One row for the whole export period for ETS; feeds the headline cards. 1 rows.
 
 ## network_daily.csv
 
-One row per service day for ETS: on-time, ETS-standard, bunching and trip delivery. 9 rows.
+One row per service day for ETS: on-time, ETS-standard, bunching and trip delivery. 12 rows.
 
 | column | meaning |
 |---|---|
@@ -112,7 +112,7 @@ One row per ETS route over the export period, with every metric. 181 rows.
 
 ## route_hour.csv
 
-On-time counts by ETS route, day of week and hour, for heatmaps. 14,479 rows.
+On-time counts by ETS route, day of week and hour, for heatmaps. 14,577 rows.
 
 | column | meaning |
 |---|---|
@@ -134,7 +134,7 @@ On-time counts by ETS route, day of week and hour, for heatmaps. 14,479 rows.
 
 ## stop_route.csv
 
-On-time counts and delay by ETS route, direction and stop, with coordinates. 10,232 rows.
+On-time counts and delay by ETS route, direction and stop, with coordinates. 10,422 rows.
 
 | column | meaning |
 |---|---|
@@ -161,7 +161,7 @@ On-time counts and delay by ETS route, direction and stop, with coordinates. 10,
 
 ## route_shapes.csv
 
-Most-used route line per ETS route and direction, as ordered points. 131,017 rows.
+Most-used route line per ETS route and direction, as ordered points. 131,387 rows.
 
 | column | meaning |
 |---|---|
@@ -175,7 +175,7 @@ Most-used route line per ETS route and direction, as ordered points. 131,017 row
 
 ## headways.csv
 
-Observed gaps between consecutive buses on frequent ETS service, at timepoints and transit centres (every stop with --all-headway-stops). 66,744 rows.
+Observed gaps between consecutive buses on frequent ETS service, at timepoints and transit centres (every stop with --all-headway-stops). 89,691 rows.
 
 | column | meaning |
 |---|---|
@@ -201,7 +201,7 @@ Observed gaps between consecutive buses on frequent ETS service, at timepoints a
 
 ## map_layers.csv
 
-Route lines and stop delays for ETS routes in one table, for a two-layer map. 141,249 rows.
+Route lines and stop delays for ETS routes in one table, for a two-layer map. 141,809 rows.
 
 | column | meaning |
 |---|---|
@@ -226,7 +226,7 @@ Route lines and stop delays for ETS routes in one table, for a two-layer map. 14
 
 ## trips.csv
 
-Delivery status of every scheduled ETS trip. 86,879 rows.
+Delivery status of every scheduled ETS trip. 115,220 rows.
 
 | column | meaning |
 |---|---|
@@ -248,7 +248,7 @@ Delivery status of every scheduled ETS trip. 86,879 rows.
 
 ## story_passages.csv
 
-Every timed stop for the story routes (default 56 and 127). 64,972 rows.
+Every timed stop for the story routes (default 56 and 127). 88,227 rows.
 
 | column | meaning |
 |---|---|
