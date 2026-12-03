@@ -6,3 +6,7 @@ __pycache__/
 .venv/
 exports/*.csv
 .DS_Store
+coverage/*.qmd
+coverage/*.gpkg
+coverage/neighbourhoods_2021.geojson
+coverage/population_2021.csv
