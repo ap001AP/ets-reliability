@@ -172,6 +172,16 @@ def build_pages() -> list[Page]:
               notes="neighbourhood_coverage.geojson table"),
         Panel("HOW IT'S MEASURED", side_x, 652, ONE_THIRD, 294, "schedule, Wed Nov 25", notes="Text"),
     ]))
+
+    pages.append(Page("Why", [
+        Panel("WHERE A TRIP'S LATENESS COMES FROM", MARGIN, 120, TWO_THIRDS, 300,
+              "average weekday trip, by scheduled start", notes="delay_split.csv delay lines"),
+        Panel("WHY AFTERNOONS RUN LATE", side_x, 120, ONE_THIRD, 300, kind="highlight", notes="Answer text"),
+        Panel("WHERE LATENESS BUILDS", MARGIN, 436, TWO_THIRDS, 510,
+              "lateness gained per scheduled minute, timepoint to timepoint", notes="delay_segments.csv map"),
+        Panel("BIGGEST GAINS", side_x, 436, ONE_THIRD, 510, "midday vs PM peak, seconds",
+              notes="delay_segments.csv dumbbell"),
+    ]))
     return pages
 
 

@@ -393,6 +393,194 @@ SELECT * FROM stops
 ORDER BY route_short_name, direction_id, layer, point_order, stop_order
 """
 
+HOTSPOT_MIN_GAIN_S = 15
+HOTSPOT_S_PER_MIN = 15
+MIN_SEGMENT_TRIPS = 30
+
+BANDS = """
+CASE
+    WHEN extract(hour FROM {ts} AT TIME ZONE 'America/Edmonton') BETWEEN 7 AND 8   THEN 'am_peak'
+    WHEN extract(hour FROM {ts} AT TIME ZONE 'America/Edmonton') BETWEEN 10 AND 13 THEN 'midday'
+    WHEN extract(hour FROM {ts} AT TIME ZONE 'America/Edmonton') BETWEEN 15 AND 17 THEN 'pm_peak'
+END"""
+
+DELAY_SPLIT_PREP = [
+    "DROP TABLE IF EXISTS pg_temp.ds_events, pg_temp.ds_trip_stops, pg_temp.ds_gains, pg_temp.ds_segments",
+    """
+CREATE TEMP TABLE ds_events AS
+SELECT e.service_date, e.trip_id, e.feed_id, e.route_id, e.direction_id,
+       e.stop_sequence, e.stop_id, e.delay_s, e.scheduled_ts
+FROM analysis.stop_events e
+JOIN gtfs.routes r ON r.feed_id = e.feed_id AND r.route_id = e.route_id
+WHERE e.is_ets
+  AND e.status IN ('on_time', 'early', 'late')
+  AND coalesce(r.route_short_name, '') !~ '^6[0-9]{2}$'
+  AND e.iso_dow BETWEEN 1 AND 5
+  AND coalesce(e.schedule_date, e.service_date) BETWEEN %(date_from)s AND %(date_to)s
+""",
+    """
+CREATE TEMP TABLE ds_trip_stops AS
+WITH ranked AS (
+    SELECT st.feed_id, st.trip_id, st.stop_sequence, st.timepoint,
+           st.stop_sequence = max(st.stop_sequence) OVER (PARTITION BY st.feed_id, st.trip_id) AS is_last
+    FROM gtfs.stop_times st
+    JOIN (SELECT DISTINCT feed_id, trip_id FROM ds_events) t USING (feed_id, trip_id)
+)
+SELECT feed_id, trip_id, stop_sequence,
+       row_number() OVER (PARTITION BY feed_id, trip_id ORDER BY stop_sequence) AS tp_rank,
+       count(*)     OVER (PARTITION BY feed_id, trip_id)                        AS n_tp
+FROM ranked
+WHERE timepoint = 1 AND NOT is_last
+""",
+    f"""
+CREATE TEMP TABLE ds_gains AS
+WITH seq AS (
+    SELECT ev.*, ts.tp_rank, ts.n_tp,
+           lag(ev.stop_id) OVER w AS prev_stop_id,
+           greatest(ev.delay_s, 0) - lag(greatest(ev.delay_s, 0)) OVER w AS gain_s,
+           extract(epoch FROM ev.scheduled_ts - lag(ev.scheduled_ts) OVER w) AS sched_s,
+           first_value(greatest(ev.delay_s, 0)) OVER w AS start_late_s,
+           first_value(ev.scheduled_ts) OVER w AS trip_start_ts,
+           min(ts.tp_rank) OVER (PARTITION BY ev.service_date, ev.trip_id) AS first_rank,
+           count(*)        OVER (PARTITION BY ev.service_date, ev.trip_id) AS n_timed
+    FROM ds_events ev
+    JOIN ds_trip_stops ts USING (feed_id, trip_id, stop_sequence)
+    WINDOW w AS (PARTITION BY ev.service_date, ev.trip_id ORDER BY ev.stop_sequence)
+)
+SELECT service_date, trip_id, feed_id, route_id, direction_id, stop_sequence, prev_stop_id, stop_id,
+       greatest(delay_s, 0) AS late_s, gain_s, sched_s, start_late_s,
+       {BANDS.format(ts="trip_start_ts")} AS band
+FROM seq
+WHERE first_rank = 1
+  AND n_tp >= 2
+  AND n_timed >= 0.8 * n_tp
+""",
+    "DELETE FROM ds_gains WHERE band IS NULL",
+    f"""
+CREATE TEMP TABLE ds_segments AS
+SELECT route_id, direction_id, prev_stop_id, stop_id,
+       avg(gain_s)                                  AS avg_gain_s,
+       avg(sched_s)                                 AS avg_sched_s,
+       avg(gain_s) / nullif(avg(sched_s) / 60.0, 0) AS gain_per_min_s,
+       avg(gain_s) FILTER (WHERE band = 'am_peak')  AS am_gain_s,
+       avg(gain_s) FILTER (WHERE band = 'midday')   AS midday_gain_s,
+       avg(gain_s) FILTER (WHERE band = 'pm_peak')  AS pm_gain_s,
+       count(*)                                     AS trips,
+       count(*) >= {MIN_SEGMENT_TRIPS}
+           AND avg(gain_s) >= {HOTSPOT_MIN_GAIN_S}
+           AND avg(gain_s) / nullif(avg(sched_s) / 60.0, 0) >= {HOTSPOT_S_PER_MIN} AS is_hotspot
+FROM ds_gains
+WHERE gain_s IS NOT NULL
+GROUP BY route_id, direction_id, prev_stop_id, stop_id
+""",
+    "ANALYZE ds_gains",
+]
+
+DELAY_SPLIT = f"""
+WITH {ETS_ROUTES},
+trips AS (
+    SELECT g.band, g.route_id, g.service_date, g.trip_id,
+           max(g.start_late_s) AS carried_in_s,
+           coalesce(sum(g.gain_s) FILTER (WHERE s.trips >= {MIN_SEGMENT_TRIPS} AND s.is_hotspot), 0)     AS hotspot_s,
+           coalesce(sum(g.gain_s) FILTER (WHERE s.trips >= {MIN_SEGMENT_TRIPS} AND NOT s.is_hotspot), 0) AS gradual_s,
+           coalesce(sum(g.gain_s) FILTER (WHERE s.trips < {MIN_SEGMENT_TRIPS}), 0)                       AS unclassified_s,
+           (array_agg(g.late_s ORDER BY g.stop_sequence DESC))[1]                                        AS end_late_s
+    FROM ds_gains g
+    LEFT JOIN ds_segments s
+      ON s.route_id = g.route_id AND s.direction_id IS NOT DISTINCT FROM g.direction_id
+     AND s.prev_stop_id = g.prev_stop_id AND s.stop_id = g.stop_id
+    GROUP BY g.band, g.route_id, g.service_date, g.trip_id
+)
+SELECT r.route_id, r.route_short_name, r.route_kind, t.band,
+       CASE t.band WHEN 'am_peak' THEN 'AM peak' WHEN 'midday' THEN 'Midday' ELSE 'PM peak' END AS band_label,
+       array_position(ARRAY['am_peak', 'midday', 'pm_peak'], t.band) AS band_order,
+       count(*)              AS trips,
+       sum(t.end_late_s)     AS sum_end_late_s,
+       sum(t.carried_in_s)   AS sum_carried_in_s,
+       sum(t.hotspot_s)      AS sum_hotspot_s,
+       sum(t.gradual_s)      AS sum_gradual_s,
+       sum(t.unclassified_s) AS sum_unclassified_s
+FROM trips t
+JOIN ets_routes r USING (route_id)
+GROUP BY r.route_id, r.route_short_name, r.route_kind, t.band
+ORDER BY r.route_short_name, band_order
+"""
+
+DELAY_SEGMENTS = f"""
+WITH {ETS_ROUTES},
+usage AS (
+    SELECT t.feed_id, t.route_id, t.direction_id, t.shape_id, count(*) AS n
+    FROM (SELECT DISTINCT service_date, trip_id, feed_id FROM ds_gains) g
+    JOIN gtfs.trips t ON t.feed_id = g.feed_id AND t.trip_id = g.trip_id
+    WHERE t.shape_id IS NOT NULL
+    GROUP BY t.feed_id, t.route_id, t.direction_id, t.shape_id
+),
+main_shape AS (
+    SELECT DISTINCT ON (route_id, direction_id) feed_id, route_id, direction_id, shape_id
+    FROM usage ORDER BY route_id, direction_id, n DESC
+),
+stops AS (
+    SELECT DISTINCT ON (stop_id) stop_id, stop_name, stop_lat, stop_lon
+    FROM gtfs.stops ORDER BY stop_id, feed_id DESC
+),
+seg AS (
+    SELECT s.*, r.route_short_name, r.route_kind, m.feed_id AS shape_feed_id, m.shape_id,
+           a.stop_name AS from_stop, a.stop_lat AS from_lat, a.stop_lon AS from_lon,
+           b.stop_name AS to_stop, b.stop_lat AS to_lat, b.stop_lon AS to_lon,
+           concat_ws('-', r.route_short_name, s.direction_id, s.prev_stop_id, s.stop_id) AS segment_id
+    FROM ds_segments s
+    JOIN ets_routes r USING (route_id)
+    JOIN stops a ON a.stop_id = s.prev_stop_id
+    JOIN stops b ON b.stop_id = s.stop_id
+    LEFT JOIN main_shape m ON m.route_id = s.route_id AND m.direction_id IS NOT DISTINCT FROM s.direction_id
+    WHERE s.trips >= {MIN_SEGMENT_TRIPS}
+),
+ends AS (
+    SELECT seg.*, fp.seq AS from_pt
+    FROM seg
+    LEFT JOIN LATERAL (
+        SELECT sh.shape_pt_sequence AS seq FROM gtfs.shapes sh
+        WHERE sh.feed_id = seg.shape_feed_id AND sh.shape_id = seg.shape_id
+        ORDER BY analysis.dist_m(seg.from_lat, seg.from_lon, sh.shape_pt_lat, sh.shape_pt_lon), sh.shape_pt_sequence
+        LIMIT 1
+    ) fp ON true
+),
+ends2 AS (
+    SELECT ends.*, tp.seq AS to_pt
+    FROM ends
+    LEFT JOIN LATERAL (
+        SELECT sh.shape_pt_sequence AS seq FROM gtfs.shapes sh
+        WHERE sh.feed_id = ends.shape_feed_id AND sh.shape_id = ends.shape_id AND sh.shape_pt_sequence >= ends.from_pt
+        ORDER BY analysis.dist_m(ends.to_lat, ends.to_lon, sh.shape_pt_lat, sh.shape_pt_lon), sh.shape_pt_sequence
+        LIMIT 1
+    ) tp ON true
+),
+pts AS (
+    SELECT segment_id, 0 AS k, from_lat AS lat, from_lon AS lon FROM ends2
+    UNION ALL
+    SELECT e.segment_id, sh.shape_pt_sequence, sh.shape_pt_lat, sh.shape_pt_lon
+    FROM ends2 e
+    JOIN gtfs.shapes sh ON sh.feed_id = e.shape_feed_id AND sh.shape_id = e.shape_id
+     AND sh.shape_pt_sequence > e.from_pt AND sh.shape_pt_sequence < e.to_pt
+    UNION ALL
+    SELECT segment_id, 2147483647, to_lat, to_lon FROM ends2
+)
+SELECT e.segment_id, e.route_id, e.route_short_name, e.route_kind, e.direction_id,
+       e.from_stop, e.to_stop, e.trips,
+       round((e.avg_sched_s / 60.0)::numeric, 1) AS sched_min,
+       round(e.avg_gain_s::numeric)              AS avg_gain_s,
+       round(e.gain_per_min_s::numeric, 1)       AS gain_per_min_s,
+       round(e.am_gain_s::numeric)               AS am_gain_s,
+       round(e.midday_gain_s::numeric)           AS midday_gain_s,
+       round(e.pm_gain_s::numeric)               AS pm_gain_s,
+       CASE WHEN e.is_hotspot THEN 'yes' ELSE 'no' END AS is_hotspot,
+       row_number() OVER (PARTITION BY e.segment_id ORDER BY p.k) AS point_order,
+       p.lat, p.lon
+FROM ends2 e
+JOIN pts p USING (segment_id)
+ORDER BY e.avg_gain_s DESC, e.segment_id, point_order
+"""
+
 AGENCIES = """
 WITH otp AS (
     SELECT coalesce(agency, '(unknown)') AS k, bool_or(is_ets) AS is_ets, count(*) AS events,
@@ -454,6 +642,13 @@ EXTRACTS = [
             MAP_LAYERS),
     Extract("trips.csv", "Delivery status of every scheduled ETS trip.", TRIPS),
     Extract("story_passages.csv", "Every timed stop for the story routes (default 56 and 127).", STORY_PASSAGES),
+    Extract("delay_split.csv", "Where weekday trips' lateness comes from, by ETS route and time band "
+                               "(AM peak 7-9 am, midday 10 am-2 pm, PM peak 3-6 pm, by scheduled trip start). "
+                               "Sum columns add up: end = carried in + hotspots + gradual + unclassified. "
+                               "Divide each sum by trips for averages.", DELAY_SPLIT),
+    Extract("delay_segments.csv", "Lateness gained between consecutive timepoints, per ETS route segment with "
+                                  f"{MIN_SEGMENT_TRIPS}+ weekday trips, as ordered points along the route line.",
+            DELAY_SEGMENTS),
     Extract("agencies.csv", "Summary for ETS and each regional partner agency in the feed.", AGENCIES),
 ]
 
@@ -531,6 +726,26 @@ COLUMN_DOCS = {
     "delay_s": "Observed minus scheduled time, seconds (negative = early).",
     "window_s": "Seconds between the two GPS pings either side of the stop; smaller is more precise.",
     "agency": "Transit agency.",
+    "band": "Weekday time band by scheduled trip start: am_peak (7-9 am), midday (10 am-2 pm), pm_peak (3-6 pm).",
+    "band_label": "Readable band name.",
+    "band_order": "Sort order for bands: 1 AM peak, 2 midday, 3 PM peak.",
+    "trips": "Weekday trips timed at their first timepoint and at 80%+ of their departure timepoints.",
+    "sum_end_late_s": "Sum over trips of lateness at the last timed timepoint departure (early counts as 0).",
+    "sum_carried_in_s": "Sum of lateness at the first timepoint: delay the trip started with.",
+    "sum_hotspot_s": "Sum of lateness gained on hotspot segments.",
+    "sum_gradual_s": "Sum of lateness gained on all other judged segments.",
+    "sum_unclassified_s": f"Sum of lateness gained on segments with fewer than {MIN_SEGMENT_TRIPS} trips.",
+    "segment_id": "Route, direction, from stop and to stop of a timepoint-to-timepoint segment.",
+    "from_stop": "Timepoint where the segment starts.",
+    "to_stop": "Timepoint where the segment ends.",
+    "sched_min": "Average scheduled minutes for the segment.",
+    "avg_gain_s": "Average lateness gained over the segment, seconds (negative = time recovered).",
+    "gain_per_min_s": "avg_gain_s per scheduled minute.",
+    "am_gain_s": "Average lateness gained in the AM peak band.",
+    "midday_gain_s": "Average lateness gained in the midday band.",
+    "pm_gain_s": "Average lateness gained in the PM peak band.",
+    "is_hotspot": (f"yes if the segment gains {HOTSPOT_MIN_GAIN_S}+ s on average and {HOTSPOT_S_PER_MIN}+ s "
+                   f"per scheduled minute over {MIN_SEGMENT_TRIPS}+ trips."),
     "is_ets": "yes for Edmonton Transit Service.",
 }
 
@@ -560,6 +775,8 @@ def export(conn: psycopg.Connection, out_dir: Path, date_from: date, date_to: da
     params = {"date_from": date_from, "date_to": date_to, "all_headway_stops": all_headway_stops,
               "story_routes": [r.lstrip("0") or "0" for r in story_routes]}
     conn.execute("SET work_mem = '256MB'")
+    for stmt in DELAY_SPLIT_PREP:
+        conn.execute(stmt, params if "%(" in stmt else None)
     results = []
     for ex in EXTRACTS:
         header, rows = write_csv(conn, ex.sql, params, out_dir / ex.name)
@@ -612,3 +829,4 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+    

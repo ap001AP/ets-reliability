@@ -1,6 +1,6 @@
 # Tableau extracts
 
-Generated 2026-12-02 05:01 by `python -m analysis.export` for service dates 2026-11-20 to 2026-12-01. Figures cover ETS buses only unless the file says otherwise. Percentages are included for convenience; when combining rows in Tableau, sum the counts and divide (for example SUM(n_on_time) / SUM(events)) so busy routes and quiet routes are weighted correctly.
+Generated 2026-12-06 20:09 by `python -m analysis.export` for service dates 2026-11-20 to 2026-12-01. Figures cover ETS buses only unless the file says otherwise. Percentages are included for convenience; when combining rows in Tableau, sum the counts and divide (for example SUM(n_on_time) / SUM(events)) so busy routes and quiet routes are weighted correctly.
 
 ## network_summary.csv
 
@@ -270,6 +270,50 @@ Every timed stop for the story routes (default 56 and 127). 88,227 rows.
 | observed_local | When the bus departed the stop (Edmonton time). |
 | delay_s | Observed minus scheduled time, seconds (negative = early). |
 | window_s | Seconds between the two GPS pings either side of the stop; smaller is more precise. |
+
+## delay_split.csv
+
+Where weekday trips' lateness comes from, by ETS route and time band (AM peak 7-9 am, midday 10 am-2 pm, PM peak 3-6 pm, by scheduled trip start). Sum columns add up: end = carried in + hotspots + gradual + unclassified. Divide each sum by trips for averages. 306 rows.
+
+| column | meaning |
+|---|---|
+| route_id | GTFS route ID. |
+| route_short_name | Public route number. |
+| route_kind | Express (route number ends in X), School (600-series school specials) or Regular. |
+| band | Weekday time band by scheduled trip start: am_peak (7-9 am), midday (10 am-2 pm), pm_peak (3-6 pm). |
+| band_label | Readable band name. |
+| band_order | Sort order for bands: 1 AM peak, 2 midday, 3 PM peak. |
+| trips | Weekday trips timed at their first timepoint and at 80%+ of their departure timepoints. |
+| sum_end_late_s | Sum over trips of lateness at the last timed timepoint departure (early counts as 0). |
+| sum_carried_in_s | Sum of lateness at the first timepoint: delay the trip started with. |
+| sum_hotspot_s | Sum of lateness gained on hotspot segments. |
+| sum_gradual_s | Sum of lateness gained on all other judged segments. |
+| sum_unclassified_s | Sum of lateness gained on segments with fewer than 30 trips. |
+
+## delay_segments.csv
+
+Lateness gained between consecutive timepoints, per ETS route segment with 30+ weekday trips, as ordered points along the route line. 53,829 rows.
+
+| column | meaning |
+|---|---|
+| segment_id | Route, direction, from stop and to stop of a timepoint-to-timepoint segment. |
+| route_id | GTFS route ID. |
+| route_short_name | Public route number. |
+| route_kind | Express (route number ends in X), School (600-series school specials) or Regular. |
+| direction_id | GTFS direction (0 or 1). |
+| from_stop | Timepoint where the segment starts. |
+| to_stop | Timepoint where the segment ends. |
+| trips | Weekday trips timed at their first timepoint and at 80%+ of their departure timepoints. |
+| sched_min | Average scheduled minutes for the segment. |
+| avg_gain_s | Average lateness gained over the segment, seconds (negative = time recovered). |
+| gain_per_min_s | avg_gain_s per scheduled minute. |
+| am_gain_s | Average lateness gained in the AM peak band. |
+| midday_gain_s | Average lateness gained in the midday band. |
+| pm_gain_s | Average lateness gained in the PM peak band. |
+| is_hotspot | yes if the segment gains 15+ s on average and 15+ s per scheduled minute over 30+ trips. |
+| point_order | Order of the point along the route line; use as the Path in Tableau. |
+| lat | Point latitude. |
+| lon | Point longitude. |
 
 ## agencies.csv
 

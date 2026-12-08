@@ -494,6 +494,145 @@
           510
         ]
       }
+    ],
+    "Coverage": [
+      {
+        "panel": "FREQUENT SERVICE WITHIN A 5-MINUTE WALK",
+        "inner": [
+          56,
+          168,
+          837,
+          762
+        ],
+        "outer": [
+          40,
+          120,
+          869,
+          826
+        ]
+      },
+      {
+        "panel": "NEAR FREQUENT SERVICE",
+        "inner": [
+          941,
+          160,
+          177,
+          46
+        ],
+        "outer": [
+          925,
+          120,
+          209,
+          120
+        ]
+      },
+      {
+        "panel": "NEAR ANY STOP",
+        "inner": [
+          1166,
+          160,
+          178,
+          46
+        ],
+        "outer": [
+          1150,
+          120,
+          210,
+          120
+        ]
+      },
+      {
+        "panel": "NO FREQUENT SERVICE",
+        "inner": [
+          941,
+          304,
+          403,
+          316
+        ],
+        "outer": [
+          925,
+          256,
+          435,
+          380
+        ]
+      },
+      {
+        "panel": "HOW IT'S MEASURED",
+        "inner": [
+          941,
+          700,
+          403,
+          230
+        ],
+        "outer": [
+          925,
+          652,
+          435,
+          294
+        ]
+      }
+    ],
+    "Why": [
+      {
+        "panel": "WHERE A TRIP'S LATENESS COMES FROM",
+        "inner": [
+          56,
+          168,
+          837,
+          236
+        ],
+        "outer": [
+          40,
+          120,
+          869,
+          300
+        ]
+      },
+      {
+        "panel": "WHY AFTERNOONS RUN LATE",
+        "inner": [
+          941,
+          164,
+          403,
+          244
+        ],
+        "outer": [
+          925,
+          120,
+          435,
+          300
+        ]
+      },
+      {
+        "panel": "WHERE LATENESS BUILDS",
+        "inner": [
+          56,
+          484,
+          837,
+          446
+        ],
+        "outer": [
+          40,
+          436,
+          869,
+          510
+        ]
+      },
+      {
+        "panel": "BIGGEST GAINS",
+        "inner": [
+          941,
+          484,
+          403,
+          446
+        ],
+        "outer": [
+          925,
+          436,
+          435,
+          510
+        ]
+      }
     ]
   }
 }

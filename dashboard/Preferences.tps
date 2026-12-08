@@ -18,5 +18,12 @@
       <color>#F2B53A</color>
       <color>#2BB3A3</color>
     </color-palette>
+    <color-palette name="ETS lateness gain" type="ordered-sequential">
+      <color>#173F6E</color>
+      <color>#2C5F95</color>
+      <color>#F2B53A</color>
+      <color>#E8604C</color>
+      <color>#FF8C73</color>
+    </color-palette>
   </preferences>
 </workbook>

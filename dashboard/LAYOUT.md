@@ -85,3 +85,12 @@ Float a Navigation button over each stop, set it to go to that page, and make it
 | NEAR ANY STOP | 1166 | 160 | 178 | 46 | Big number (BAN) |
 | NO FREQUENT SERVICE | 941 | 304 | 403 | 316 | neighbourhood_coverage.geojson table |
 | HOW IT'S MEASURED | 941 | 700 | 403 | 230 | Text |
+
+## Why  (`bg_why.png`)
+
+| panel | place sheet at x | y | w | h | suggested content |
+|---|---|---|---|---|---|
+| WHERE A TRIP'S LATENESS COMES FROM | 56 | 168 | 837 | 236 | delay_split.csv delay lines |
+| WHY AFTERNOONS RUN LATE | 941 | 164 | 403 | 244 | Answer text |
+| WHERE LATENESS BUILDS | 56 | 484 | 837 | 446 | delay_segments.csv map |
+| BIGGEST GAINS | 941 | 484 | 403 | 446 | delay_segments.csv dumbbell |
