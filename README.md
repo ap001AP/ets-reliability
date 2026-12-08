@@ -20,6 +20,7 @@ Twelve days of ETS bus service, Friday Nov 20 to Tuesday Dec 1, 2026: 3.2 millio
 - **Early running is as big a problem as lateness.** Buses left early about as often as they ran late, and a bus that leaves early strands riders who arrive on time. On the least reliable routes, mostly express routes, early departures are often the larger share.
 - **Weekday afternoons are the weak spot.** On-time performance drops through 3 to 6 pm on weekdays; weekends are steadier.
 - **Delay carries from trip to trip.** On route 127, the afternoon buses left their first stop already late on every trip: the delay came from the trip before, and with no slack at the end of the line it never cleared.
+- **Most afternoon lateness is inherited, not created on the road.** Weekday trips starting 3 to 6 pm finish about 2 minutes later than midday trips. 57% of that gap is already there at the first timepoint, carried in from the bus's previous trip; 32% builds gradually along the route; only 11% comes from 22 hotspot stretches, though the worst of those (route 051 west of Westmount, 009 into Northgate) lose several minutes more in the afternoon.
 - **Bunching is concentrated.** Network-wide it is rare, but on the most bunched trunk routes about one bus in ten leaves on the tail of the one in front.
 
 The measurement was checked against ETS's own records: across 1.71 million departures, the GPS-inferred times sit a median of **8.8 s** from the departure times ETS reports, and 71.8% are within 60 s.
@@ -39,9 +40,23 @@ Reliability only matters if a bus stops near you. A stop counts as **frequent** 
 
 ![Coverage page](docs/img/coverage.png)
 
+### Why afternoons run late
+
+Each weekday trip's lateness at its last timepoint is split into delay it **carried in** (late at its first timepoint), delay gained on **hotspot** stretches, and delay that builds **gradually** elsewhere along the route. The split adds up exactly for every trip.
+
+| Weekday trips starting | End lateness | Carried in | Hotspots | Gradual |
+|---|---|---|---|---|
+| Midday (10 am to 2 pm) | 116 s | 64 s | 9 s | 43 s |
+| PM peak (3 to 6 pm) | 231 s | 129 s | 22 s | 80 s |
+| AM peak (7 to 9 am) | 215 s | 103 s | 15 s | 95 s |
+
+The afternoon finishes 115 s later than midday: 65 s (57%) carried in, 37 s (32%) gradual and 13 s (11%) at hotspots. The order holds whether a hotspot is defined as 10, 15 or 20 s gained per scheduled minute (`sql/reports/delay_split.sql` reports all three). That points first to recovery time at the end of the line and afternoon running times, and only then to fixes at specific places.
+
+![Why page](docs/img/why.png)
+
 ## Dashboard
 
-Seven pages, connected by a route-line navigation bar:
+Eight pages; six are on the route-line navigation bar, and Why and Coverage are linked from the When and Where pages:
 
 | Page | Question |
 |---|---|
@@ -50,10 +65,11 @@ Seven pages, connected by a route-line navigation bar:
 | When | At what hours and on which days does reliability break down? |
 | Where | Where along a route does delay start and build? (stop-level delay map) |
 | Stories | Route 56 bunching at Century Park; route 127's carried-over delay |
+| Why | Where does afternoon lateness come from: the trip before, specific stretches, or the whole route? |
 | Coverage | Which neighbourhoods are within a 5-minute walk of frequent service? |
 | About | How the numbers were measured and validated, feed uptime, and every data issue found |
 
-Picking a route on one page carries it to the others.
+Picking a route on one page carries it to the others, including the Why page's split, map and answer text.
 
 | | |
 |---|---|
@@ -151,17 +167,21 @@ If a tracked bus has no recorded passage at a stop, the pair around it is droppe
 
 `analysis.trip_status` gives every scheduled trip one status: **ran** (observed at half its stops or more), **partial**, **cancelled** (announced in the trip-update feed), **tracked_not_matched** (in the vehicle feed but never matched to stops on its route), **missing** (scheduled, never seen, never announced), **not_in_feed** (a route that never appears in the live feed), or **no_data**. A trip is only judged if the collector received at least 80% of expected vehicle polls during its scheduled time, so collector downtime and ETS feed outages are never counted as ghost buses.
 
+#### Delay split
+
+Only timepoints are used: ETS schedules every stop to the whole minute and only timepoints carry real scheduled times, so stop-to-stop changes between other stops are rounding. Delay is measured as lateness (early counts as 0), so a bus that runs early and then holds at a timepoint or transit centre is not counted as gaining delay. A weekday trip counts if it was timed at its first timepoint and at 80% or more of its departure timepoints; it is banded by its scheduled start. A stretch between consecutive timepoints is a **hotspot** if, over 30 or more trips, it gains at least 15 s on average and at least 15 s per scheduled minute; stretches with fewer trips are reported separately as unclassified. Judging per scheduled minute matters: by total seconds alone, long express stretches look like hotspots just for being long.
+
 ### Stage 3: Tableau extracts
 
 ```bash
 python -m analysis.export --to YYYY-MM-DD
 ```
 
-Writes ETS-only CSVs to `exports/` (network summary and by day, routes, route × weekday × hour, stop delays with coordinates, route lines, a two-layer map table, bus spacing at timepoints and transit centres, every scheduled trip's delivery status, and stop-by-stop passages for the story routes), plus a partner-agency summary and a generated data dictionary in `exports/README.md`. Routes are labelled Regular, Express (number ends in X) or School (600-series specials). Each file carries counts alongside percentages so Tableau can aggregate correctly. The CSVs are regenerated rather than committed.
+Writes ETS-only CSVs to `exports/` (network summary and by day, routes, route × weekday × hour, stop delays with coordinates, route lines, a two-layer map table, bus spacing at timepoints and transit centres, every scheduled trip's delivery status, stop-by-stop passages for the story routes, and the delay split by route and time band with its timepoint-to-timepoint segments drawn along the route lines), plus a partner-agency summary and a generated data dictionary in `exports/README.md`. Routes are labelled Regular, Express (number ends in X) or School (600-series specials). Each file carries counts alongside percentages so Tableau can aggregate correctly. The CSVs are regenerated rather than committed.
 
 ### Stage 4: Dashboard
 
-`dashboard/` holds the Tableau theme: `make_backgrounds.py` draws the seven page backgrounds (1400 × 1000, City of Edmonton blue, route-line navigation), `LAYOUT.md` gives the position of every chart and control, and `Preferences.tps` adds the colour palettes to Tableau.
+`dashboard/` holds the Tableau theme: `make_backgrounds.py` draws the eight page backgrounds (1400 × 1000, City of Edmonton blue, route-line navigation), `LAYOUT.md` gives the position of every chart and control, and `Preferences.tps` adds the colour palettes to Tableau.
 
 ```bash
 python dashboard/make_backgrounds.py
