@@ -633,6 +633,68 @@
           510
         ]
       }
+    ],
+    "Recovery": [
+      {
+        "panel": "HOW MUCH LAYOVER ABSORBS A LATE ARRIVAL",
+        "inner": [
+          56,
+          168,
+          837,
+          346
+        ],
+        "outer": [
+          40,
+          120,
+          869,
+          410
+        ]
+      },
+      {
+        "panel": "WHAT RECOVERY TIME DOES",
+        "inner": [
+          941,
+          164,
+          403,
+          354
+        ],
+        "outer": [
+          925,
+          120,
+          435,
+          410
+        ]
+      },
+      {
+        "panel": "WHERE A TRIP'S STARTING LATENESS COMES FROM",
+        "inner": [
+          56,
+          594,
+          837,
+          336
+        ],
+        "outer": [
+          40,
+          546,
+          869,
+          400
+        ]
+      },
+      {
+        "panel": "HOW IT'S MEASURED",
+        "inner": [
+          941,
+          594,
+          403,
+          336
+        ],
+        "outer": [
+          925,
+          546,
+          435,
+          400
+        ]
+      }
     ]
   }
 }

@@ -1,6 +1,6 @@
 # Tableau extracts
 
-Generated 2026-12-06 20:09 by `python -m analysis.export` for service dates 2026-11-20 to 2026-12-01. Figures cover ETS buses only unless the file says otherwise. Percentages are included for convenience; when combining rows in Tableau, sum the counts and divide (for example SUM(n_on_time) / SUM(events)) so busy routes and quiet routes are weighted correctly.
+Generated 2026-12-18 02:00 by `python -m analysis.export` for service dates 2026-11-20 to 2026-12-01. Figures cover ETS buses only unless the file says otherwise. Percentages are included for convenience; when combining rows in Tableau, sum the counts and divide (for example SUM(n_on_time) / SUM(events)) so busy routes and quiet routes are weighted correctly.
 
 ## network_summary.csv
 
@@ -283,7 +283,7 @@ Where weekday trips' lateness comes from, by ETS route and time band (AM peak 7-
 | band | Weekday time band by scheduled trip start: am_peak (7-9 am), midday (10 am-2 pm), pm_peak (3-6 pm). |
 | band_label | Readable band name. |
 | band_order | Sort order for bands: 1 AM peak, 2 midday, 3 PM peak. |
-| trips | Weekday trips timed at their first timepoint and at 80%+ of their departure timepoints. |
+| trips | Weekday trips in the row; the file note says which trips qualify. |
 | sum_end_late_s | Sum over trips of lateness at the last timed timepoint departure (early counts as 0). |
 | sum_carried_in_s | Sum of lateness at the first timepoint: delay the trip started with. |
 | sum_hotspot_s | Sum of lateness gained on hotspot segments. |
@@ -303,7 +303,7 @@ Lateness gained between consecutive timepoints, per ETS route segment with 30+ w
 | direction_id | GTFS direction (0 or 1). |
 | from_stop | Timepoint where the segment starts. |
 | to_stop | Timepoint where the segment ends. |
-| trips | Weekday trips timed at their first timepoint and at 80%+ of their departure timepoints. |
+| trips | Weekday trips in the row; the file note says which trips qualify. |
 | sched_min | Average scheduled minutes for the segment. |
 | avg_gain_s | Average lateness gained over the segment, seconds (negative = time recovered). |
 | gain_per_min_s | avg_gain_s per scheduled minute. |
@@ -314,6 +314,48 @@ Lateness gained between consecutive timepoints, per ETS route segment with 30+ w
 | point_order | Order of the point along the route line; use as the Path in Tableau. |
 | lat | Point latitude. |
 | lon | Point longitude. |
+
+## recovery.csv
+
+Where weekday trips' starting lateness comes from, by ETS route, time band and kind. Linked trips: the same bus's previous trip ended within 400 m of this trip's first stop, 0 to 60 min earlier by schedule. Start lateness = from the previous trip + added at the terminal. 930 rows.
+
+| column | meaning |
+|---|---|
+| route_id | GTFS route ID. |
+| route_short_name | Public route number. |
+| route_kind | Express (route number ends in X), School (600-series school specials) or Regular. |
+| band | Weekday time band by scheduled trip start: am_peak (7-9 am), midday (10 am-2 pm), pm_peak (3-6 pm). |
+| band_label | Readable band name. |
+| band_order | Sort order for bands: 1 AM peak, 2 midday, 3 PM peak. |
+| kind | chained = linked to the same bus's previous trip; pull_out = the bus's first trip of the day; unlinked = a previous trip that could not be matched. |
+| kind_label | Readable kind. |
+| trips | Weekday trips in the row; the file note says which trips qualify. |
+| sum_start_late_s | Sum of lateness when trips left their first stop (early counts as 0). |
+| sum_from_previous_s | Sum of start lateness that the previous trip's lateness could still pass on after the scheduled layover: min(start lateness, max(previous end lateness - layover, 0)). |
+| sum_added_at_terminal_s | Sum of start lateness not explained by the previous trip: late despite time to recover. |
+| sum_prev_end_late_s | Sum of the previous trip's lateness at its final stop, or its last timed stop within 3 stops of the end. |
+| sum_layover_s | Sum of scheduled layovers between the previous trip's end and this trip's start, seconds. |
+
+## recovery_layover.csv
+
+Linked weekday trips whose previous trip ended 1+ min late, by ETS route, time band and scheduled layover: how much of that lateness carried into the next trip. 973 rows.
+
+| column | meaning |
+|---|---|
+| route_id | GTFS route ID. |
+| route_short_name | Public route number. |
+| route_kind | Express (route number ends in X), School (600-series school specials) or Regular. |
+| band | Weekday time band by scheduled trip start: am_peak (7-9 am), midday (10 am-2 pm), pm_peak (3-6 pm). |
+| band_label | Readable band name. |
+| band_order | Sort order for bands: 1 AM peak, 2 midday, 3 PM peak. |
+| layover_order | Sort order for layover bands. |
+| layover_band | Scheduled layover: 0-5, 5-10, 10-15, 15-30 or 30-60 min. |
+| trips | Weekday trips in the row; the file note says which trips qualify. |
+| sum_arrived_late_s | Sum of the previous trip's end lateness (1 min or more). |
+| sum_left_late_s | Sum of lateness when the next trip left. |
+| sum_carried_over_s | Sum of min(left late, arrived late): arrival lateness still there at departure. Divide by sum_arrived_late_s for the share carried over. |
+| trips_left_late_1min | Trips that left 1 min or more late. |
+| trips_left_late_5min | Trips that left more than 5 min late. |
 
 ## agencies.csv
 

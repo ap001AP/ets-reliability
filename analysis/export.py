@@ -581,6 +581,157 @@ JOIN pts p USING (segment_id)
 ORDER BY e.avg_gain_s DESC, e.segment_id, point_order
 """
 
+MAX_LAYOVER_S = 3600
+TERMINAL_RADIUS_M = 400
+END_STOPS = 4
+
+RECOVERY_PREP = [
+    "DROP TABLE IF EXISTS pg_temp.rc_passages, pg_temp.rc_stop_times, pg_temp.rc_ends, pg_temp.rc_trips, "
+    "pg_temp.rc_chain",
+    """
+CREATE TEMP TABLE rc_passages AS
+SELECT p.service_date, p.trip_id, p.feed_id, p.route_id, p.vehicle_id, p.stop_sequence, p.stop_id, p.event,
+       p.scheduled_ts, p.observed_ts, greatest(p.delay_s, 0) AS late_s
+FROM analysis.stop_passages p
+JOIN gtfs.routes r ON r.feed_id = p.feed_id AND r.route_id = p.route_id
+LEFT JOIN analysis.route_agency ra ON ra.feed_id = p.feed_id AND ra.route_id = p.route_id
+WHERE coalesce(ra.is_ets, true)
+  AND coalesce(r.route_short_name, '') !~ '^6[0-9]{2}$'
+  AND p.window_s <= 120
+  AND p.delay_s IS NOT NULL
+  AND abs(p.delay_s) <= 3 * 3600
+  AND extract(isodow FROM coalesce(p.schedule_date, p.service_date)) BETWEEN 1 AND 5
+  AND coalesce(p.schedule_date, p.service_date) BETWEEN %(date_from)s AND %(date_to)s
+""",
+    """
+CREATE TEMP TABLE rc_stop_times AS
+SELECT st.feed_id, st.trip_id, st.stop_sequence, st.stop_id,
+       coalesce(st.arrival_s, st.departure_s) AS arrival_s,
+       coalesce(st.departure_s, st.arrival_s) AS departure_s,
+       row_number() OVER (PARTITION BY st.feed_id, st.trip_id ORDER BY st.stop_sequence)      AS from_start,
+       row_number() OVER (PARTITION BY st.feed_id, st.trip_id ORDER BY st.stop_sequence DESC) AS from_end
+FROM gtfs.stop_times st
+JOIN (SELECT DISTINCT feed_id, trip_id FROM rc_passages) t USING (feed_id, trip_id)
+""",
+    f"""
+CREATE TEMP TABLE rc_ends AS
+WITH last_timed AS (
+    SELECT DISTINCT ON (service_date, trip_id) service_date, trip_id, feed_id, stop_sequence, event,
+           scheduled_ts, observed_ts, late_s
+    FROM rc_passages
+    ORDER BY service_date, trip_id, stop_sequence DESC, (event = 'arrival') DESC
+)
+SELECT lt.service_date, lt.trip_id, fin.stop_id AS end_stop,
+       lt.scheduled_ts + make_interval(secs => fin.arrival_s
+           - CASE WHEN lt.event = 'arrival' THEN at.arrival_s ELSE at.departure_s END) AS end_sched,
+       lt.observed_ts AS end_obs,
+       CASE WHEN at.from_end <= {END_STOPS} THEN lt.late_s END AS end_late_s
+FROM last_timed lt
+JOIN rc_stop_times at ON at.feed_id = lt.feed_id AND at.trip_id = lt.trip_id AND at.stop_sequence = lt.stop_sequence
+JOIN rc_stop_times fin ON fin.feed_id = lt.feed_id AND fin.trip_id = lt.trip_id AND fin.from_end = 1
+""",
+    f"""
+CREATE TEMP TABLE rc_trips AS
+SELECT d.service_date, d.trip_id, d.feed_id, d.route_id, d.vehicle_id,
+       d.stop_id AS start_stop, d.scheduled_ts AS start_sched, d.observed_ts AS start_obs, d.late_s AS start_late_s,
+       e.end_stop, e.end_sched, e.end_obs, e.end_late_s,
+       {BANDS.format(ts="d.scheduled_ts")} AS band
+FROM rc_passages d
+JOIN rc_stop_times f ON f.feed_id = d.feed_id AND f.trip_id = d.trip_id
+                    AND f.stop_sequence = d.stop_sequence AND f.from_start = 1
+LEFT JOIN rc_ends e ON e.service_date = d.service_date AND e.trip_id = d.trip_id
+WHERE d.event = 'departure'
+  AND d.vehicle_id IS NOT NULL
+""",
+    f"""
+CREATE TEMP TABLE rc_chain AS
+WITH ordered AS (
+    SELECT t.*,
+           lag(t.feed_id)    OVER w AS prev_feed_id,
+           lag(t.trip_id)    OVER w AS prev_trip_id,
+           lag(t.end_stop)   OVER w AS prev_end_stop,
+           lag(t.end_sched)  OVER w AS prev_end_sched,
+           lag(t.end_obs)    OVER w AS prev_end_obs,
+           lag(t.end_late_s) OVER w AS prev_end_late_s
+    FROM rc_trips t
+    WINDOW w AS (PARTITION BY t.service_date, t.vehicle_id ORDER BY t.start_sched)
+),
+stops AS (
+    SELECT DISTINCT ON (feed_id, stop_id) feed_id, stop_id, stop_lat, stop_lon
+    FROM gtfs.stops
+    ORDER BY feed_id, stop_id
+),
+linked AS (
+    SELECT o.*,
+           extract(epoch FROM o.start_sched - o.prev_end_sched) AS layover_s,
+           CASE
+               WHEN o.prev_trip_id IS NULL THEN 'pull_out'
+               WHEN o.prev_end_late_s IS NULL
+                 OR o.prev_end_obs > o.start_obs
+                 OR extract(epoch FROM o.start_sched - o.prev_end_sched) NOT BETWEEN 0 AND {MAX_LAYOVER_S}
+                 OR a.stop_id IS NULL OR b.stop_id IS NULL
+                 OR analysis.dist_m(a.stop_lat, a.stop_lon, b.stop_lat, b.stop_lon) > {TERMINAL_RADIUS_M}
+                   THEN 'unlinked'
+               ELSE 'chained'
+           END AS kind
+    FROM ordered o
+    LEFT JOIN stops a ON a.feed_id = o.prev_feed_id AND a.stop_id = o.prev_end_stop
+    LEFT JOIN stops b ON b.feed_id = o.feed_id AND b.stop_id = o.start_stop
+)
+SELECT linked.*,
+       CASE WHEN kind = 'chained'
+            THEN least(start_late_s, greatest(prev_end_late_s - layover_s, 0)) END AS from_previous_s
+FROM linked
+WHERE band IS NOT NULL
+""",
+]
+
+RECOVERY = f"""
+WITH {ETS_ROUTES}
+SELECT r.route_id, r.route_short_name, r.route_kind, c.band,
+       CASE c.band WHEN 'am_peak' THEN 'AM peak' WHEN 'midday' THEN 'Midday' ELSE 'PM peak' END AS band_label,
+       array_position(ARRAY['am_peak', 'midday', 'pm_peak'], c.band) AS band_order,
+       c.kind,
+       CASE c.kind WHEN 'chained' THEN 'Linked to previous trip' WHEN 'pull_out' THEN 'Leaving the garage'
+            ELSE 'Not linked' END AS kind_label,
+       count(*)                                        AS trips,
+       sum(c.start_late_s)                             AS sum_start_late_s,
+       sum(c.from_previous_s)                          AS sum_from_previous_s,
+       sum(c.start_late_s - c.from_previous_s)         AS sum_added_at_terminal_s,
+       sum(c.prev_end_late_s)                          AS sum_prev_end_late_s,
+       round(sum(c.layover_s))                         AS sum_layover_s
+FROM rc_chain c
+JOIN ets_routes r USING (route_id)
+GROUP BY r.route_id, r.route_short_name, r.route_kind, c.band, c.kind
+ORDER BY r.route_short_name, band_order, c.kind
+"""
+
+RECOVERY_LAYOVER = f"""
+WITH {ETS_ROUTES},
+banded AS (
+    SELECT c.*,
+           CASE WHEN c.layover_s < 300 THEN 1 WHEN c.layover_s < 600 THEN 2 WHEN c.layover_s < 900 THEN 3
+                WHEN c.layover_s < 1800 THEN 4 ELSE 5 END AS layover_order
+    FROM rc_chain c
+    WHERE c.kind = 'chained' AND c.prev_end_late_s >= 60
+)
+SELECT r.route_id, r.route_short_name, r.route_kind, b.band,
+       CASE b.band WHEN 'am_peak' THEN 'AM peak' WHEN 'midday' THEN 'Midday' ELSE 'PM peak' END AS band_label,
+       array_position(ARRAY['am_peak', 'midday', 'pm_peak'], b.band) AS band_order,
+       b.layover_order,
+       (ARRAY['0-5 min', '5-10 min', '10-15 min', '15-30 min', '30-60 min'])[b.layover_order] AS layover_band,
+       count(*)                                         AS trips,
+       sum(b.prev_end_late_s)                           AS sum_arrived_late_s,
+       sum(b.start_late_s)                              AS sum_left_late_s,
+       sum(least(b.start_late_s, b.prev_end_late_s))    AS sum_carried_over_s,
+       count(*) FILTER (WHERE b.start_late_s >= 60)     AS trips_left_late_1min,
+       count(*) FILTER (WHERE b.start_late_s > 300)     AS trips_left_late_5min
+FROM banded b
+JOIN ets_routes r USING (route_id)
+GROUP BY r.route_id, r.route_short_name, r.route_kind, b.band, b.layover_order
+ORDER BY r.route_short_name, band_order, b.layover_order
+"""
+
 AGENCIES = """
 WITH otp AS (
     SELECT coalesce(agency, '(unknown)') AS k, bool_or(is_ets) AS is_ets, count(*) AS events,
@@ -649,6 +800,14 @@ EXTRACTS = [
     Extract("delay_segments.csv", "Lateness gained between consecutive timepoints, per ETS route segment with "
                                   f"{MIN_SEGMENT_TRIPS}+ weekday trips, as ordered points along the route line.",
             DELAY_SEGMENTS),
+    Extract("recovery.csv", "Where weekday trips' starting lateness comes from, by ETS route, time band and kind. "
+                            "Linked trips: the same bus's previous trip ended within "
+                            f"{TERMINAL_RADIUS_M} m of this trip's first stop, 0 to {MAX_LAYOVER_S // 60} min "
+                            "earlier by schedule. Start lateness = from the previous trip + added at the terminal.",
+            RECOVERY),
+    Extract("recovery_layover.csv", "Linked weekday trips whose previous trip ended 1+ min late, by ETS route, time "
+                                    "band and scheduled layover: how much of that lateness carried into the next trip.",
+            RECOVERY_LAYOVER),
     Extract("agencies.csv", "Summary for ETS and each regional partner agency in the feed.", AGENCIES),
 ]
 
@@ -729,12 +888,30 @@ COLUMN_DOCS = {
     "band": "Weekday time band by scheduled trip start: am_peak (7-9 am), midday (10 am-2 pm), pm_peak (3-6 pm).",
     "band_label": "Readable band name.",
     "band_order": "Sort order for bands: 1 AM peak, 2 midday, 3 PM peak.",
-    "trips": "Weekday trips timed at their first timepoint and at 80%+ of their departure timepoints.",
+    "trips": "Weekday trips in the row; the file note says which trips qualify.",
     "sum_end_late_s": "Sum over trips of lateness at the last timed timepoint departure (early counts as 0).",
     "sum_carried_in_s": "Sum of lateness at the first timepoint: delay the trip started with.",
     "sum_hotspot_s": "Sum of lateness gained on hotspot segments.",
     "sum_gradual_s": "Sum of lateness gained on all other judged segments.",
     "sum_unclassified_s": f"Sum of lateness gained on segments with fewer than {MIN_SEGMENT_TRIPS} trips.",
+    "kind": "chained = linked to the same bus's previous trip; pull_out = the bus's first trip of the day; "
+            "unlinked = a previous trip that could not be matched.",
+    "kind_label": "Readable kind.",
+    "sum_start_late_s": "Sum of lateness when trips left their first stop (early counts as 0).",
+    "sum_from_previous_s": "Sum of start lateness that the previous trip's lateness could still pass on after "
+                           "the scheduled layover: min(start lateness, max(previous end lateness - layover, 0)).",
+    "sum_added_at_terminal_s": "Sum of start lateness not explained by the previous trip: late despite time to recover.",
+    "sum_prev_end_late_s": (f"Sum of the previous trip's lateness at its final stop, or its last timed stop within "
+                            f"{END_STOPS - 1} stops of the end."),
+    "sum_layover_s": "Sum of scheduled layovers between the previous trip's end and this trip's start, seconds.",
+    "layover_order": "Sort order for layover bands.",
+    "layover_band": "Scheduled layover: 0-5, 5-10, 10-15, 15-30 or 30-60 min.",
+    "sum_arrived_late_s": "Sum of the previous trip's end lateness (1 min or more).",
+    "sum_left_late_s": "Sum of lateness when the next trip left.",
+    "sum_carried_over_s": "Sum of min(left late, arrived late): arrival lateness still there at departure. "
+                          "Divide by sum_arrived_late_s for the share carried over.",
+    "trips_left_late_1min": "Trips that left 1 min or more late.",
+    "trips_left_late_5min": "Trips that left more than 5 min late.",
     "segment_id": "Route, direction, from stop and to stop of a timepoint-to-timepoint segment.",
     "from_stop": "Timepoint where the segment starts.",
     "to_stop": "Timepoint where the segment ends.",
@@ -775,7 +952,7 @@ def export(conn: psycopg.Connection, out_dir: Path, date_from: date, date_to: da
     params = {"date_from": date_from, "date_to": date_to, "all_headway_stops": all_headway_stops,
               "story_routes": [r.lstrip("0") or "0" for r in story_routes]}
     conn.execute("SET work_mem = '256MB'")
-    for stmt in DELAY_SPLIT_PREP:
+    for stmt in DELAY_SPLIT_PREP + RECOVERY_PREP:
         conn.execute(stmt, params if "%(" in stmt else None)
     results = []
     for ex in EXTRACTS:

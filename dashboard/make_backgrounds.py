@@ -182,6 +182,15 @@ def build_pages() -> list[Page]:
         Panel("BIGGEST GAINS", side_x, 436, ONE_THIRD, 510, "midday vs PM peak, seconds",
               notes="delay_segments.csv dumbbell"),
     ]))
+
+    pages.append(Page("Recovery", [
+        Panel("HOW MUCH LAYOVER ABSORBS A LATE ARRIVAL", MARGIN, 120, TWO_THIRDS, 410,
+              "share of a late arrival carried into the next trip", notes="recovery_layover.csv"),
+        Panel("WHAT RECOVERY TIME DOES", side_x, 120, ONE_THIRD, 410, kind="highlight", notes="Answer text"),
+        Panel("WHERE A TRIP'S STARTING LATENESS COMES FROM", MARGIN, 546, TWO_THIRDS, 400,
+              "average weekday trip, by scheduled start", notes="recovery.csv split"),
+        Panel("HOW IT'S MEASURED", side_x, 546, ONE_THIRD, 400, "same bus, previous trip", notes="Text"),
+    ]))
     return pages
 
 

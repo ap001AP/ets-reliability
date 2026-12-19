@@ -94,3 +94,12 @@ Float a Navigation button over each stop, set it to go to that page, and make it
 | WHY AFTERNOONS RUN LATE | 941 | 164 | 403 | 244 | Answer text |
 | WHERE LATENESS BUILDS | 56 | 484 | 837 | 446 | delay_segments.csv map |
 | BIGGEST GAINS | 941 | 484 | 403 | 446 | delay_segments.csv dumbbell |
+
+## Recovery  (`bg_recovery.png`)
+
+| panel | place sheet at x | y | w | h | suggested content |
+|---|---|---|---|---|---|
+| HOW MUCH LAYOVER ABSORBS A LATE ARRIVAL | 56 | 168 | 837 | 346 | recovery_layover.csv |
+| WHAT RECOVERY TIME DOES | 941 | 164 | 403 | 354 | Answer text |
+| WHERE A TRIP'S STARTING LATENESS COMES FROM | 56 | 594 | 837 | 336 | recovery.csv split |
+| HOW IT'S MEASURED | 941 | 594 | 403 | 336 | Text |

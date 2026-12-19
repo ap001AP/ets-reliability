@@ -212,3 +212,81 @@ def test_delay_segments_follow_route_line(world, tmp_path):
     assert (float(first[0]["lat"]), float(first[-1]["lat"])) == (53.500, 53.502)
     assert [float(p["lat"]) for p in first[1:-1]] == [53.5005, 53.501, 53.5015]
     assert {float(p["lon"]) for p in first[1:-1]} == {-113.501}
+
+
+def add_chain(conn, trip, vehicle, start, start_late, end_late, reverse=False, end_event="arrival"):
+    feed_id = conn.execute("SELECT feed_id FROM gtfs.routes WHERE route_id = '4'").fetchone()[0]
+    h, m = map(int, start.split(":"))
+    stops = ("S4", "S3", "S2", "S1") if reverse else ("S1", "S2", "S3", "S4")
+    conn.execute("INSERT INTO gtfs.trips (feed_id, route_id, service_id, trip_id, direction_id, shape_id) "
+                 "VALUES (%s, '4', 'WKDY', %s, %s, 'SH')", (feed_id, trip, 1 if reverse else 0))
+    base = h * 3600 + m * 60
+    for seq, stop in enumerate(stops, start=1):
+        secs = base + 600 * (seq - 1)
+        conn.execute("INSERT INTO gtfs.stop_times (feed_id, trip_id, stop_sequence, stop_id, arrival_s, departure_s, "
+                     "timepoint) VALUES (%s, %s, %s, %s, %s, %s, 1)", (feed_id, trip, seq, stop, secs, secs))
+    day0 = datetime(DAY.year, DAY.month, DAY.day, tzinfo=EDMONTON)
+    timed = [(1, stops[0], "departure", start_late)]
+    if end_late is not None:
+        timed.append((4 if end_event == "arrival" else 3, stops[3] if end_event == "arrival" else stops[2],
+                      end_event, end_late))
+    for seq, stop, event, late in timed:
+        sched = day0 + timedelta(seconds=base + 600 * (seq - 1))
+        conn.execute(
+            "INSERT INTO analysis.stop_passages (service_date, schedule_date, trip_id, stop_sequence, feed_id, "
+            "route_id, direction_id, stop_id, timepoint, observed_ts, window_s, stops_in_window, scheduled_ts, "
+            "delay_s, event, vehicle_id) VALUES (%s, %s, %s, %s, %s, '4', %s, %s, 1, %s, 30, 1, %s, %s, %s, %s)",
+            (DAY, DAY, trip, seq, feed_id, 1 if reverse else 0, stop, sched + timedelta(seconds=late), sched,
+             late, event, vehicle))
+
+
+def recovery_rows(path):
+    return {(r["band"], r["kind"]): r for r in read(path)}
+
+
+def test_recovery_splits_start_lateness_by_previous_trip(world, tmp_path):
+    add_chain(world, "P1", "V1", "15:00", 0, 480)
+    add_chain(world, "P2", "V1", "15:35", 240, 0, reverse=True)
+    add_chain(world, "Q1", "V2", "15:10", 120, -60)
+    add_chain(world, "Q2", "V2", "15:45", 90, 0, reverse=True)
+    export.export(world, tmp_path, DAY, DAY)
+    rows = recovery_rows(tmp_path / "recovery.csv")
+    chained = rows[("pm_peak", "chained")]
+    assert int(chained["trips"]) == 2
+    assert int(chained["sum_start_late_s"]) == 240 + 90
+    assert int(float(chained["sum_from_previous_s"])) == 180
+    assert int(float(chained["sum_added_at_terminal_s"])) == 60 + 90
+    garage = rows[("pm_peak", "pull_out")]
+    assert int(garage["trips"]) == 2 and int(garage["sum_start_late_s"]) == 120
+
+
+def test_recovery_uses_last_timed_stop_near_the_end(world, tmp_path):
+    add_chain(world, "P1", "V1", "15:00", 0, 480, end_event="departure")
+    add_chain(world, "P2", "V1", "15:35", 240, 0, reverse=True)
+    export.export(world, tmp_path, DAY, DAY)
+    chained = recovery_rows(tmp_path / "recovery.csv")[("pm_peak", "chained")]
+    assert int(float(chained["sum_from_previous_s"])) == 180
+
+
+def test_recovery_leaves_far_or_long_layovers_unlinked(world, tmp_path):
+    add_chain(world, "P1", "V1", "15:00", 0, 480)
+    add_chain(world, "P2", "V1", "16:45", 240, 0, reverse=True)
+    add_chain(world, "Q1", "V2", "15:10", 0, 300)
+    add_chain(world, "Q2", "V2", "15:45", 60, 0)
+    export.export(world, tmp_path, DAY, DAY)
+    rows = recovery_rows(tmp_path / "recovery.csv")
+    assert ("pm_peak", "chained") not in rows
+    assert int(rows[("pm_peak", "unlinked")]["trips"]) == 2
+
+
+def test_recovery_layover_carry_over(world, tmp_path):
+    add_chain(world, "P1", "V1", "15:00", 0, 480)
+    add_chain(world, "P2", "V1", "15:35", 240, 0, reverse=True)
+    add_chain(world, "Q1", "V2", "15:10", 0, 30)
+    add_chain(world, "Q2", "V2", "15:45", 20, 0, reverse=True)
+    export.export(world, tmp_path, DAY, DAY)
+    (row,) = read(tmp_path / "recovery_layover.csv")
+    assert row["layover_band"] == "5-10 min" and int(row["trips"]) == 1
+    assert (int(row["sum_arrived_late_s"]), int(row["sum_left_late_s"]), int(row["sum_carried_over_s"])) == (480, 240, 240)
+    assert int(row["trips_left_late_1min"]) == 1 and int(row["trips_left_late_5min"]) == 0
+    
