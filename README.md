@@ -20,7 +20,8 @@ Twelve days of ETS bus service, Friday Nov 20 to Tuesday Dec 1, 2026: 3.2 millio
 - **Early running is as big a problem as lateness.** Buses left early about as often as they ran late, and a bus that leaves early strands riders who arrive on time. On the least reliable routes, mostly express routes, early departures are often the larger share.
 - **Weekday afternoons are the weak spot.** On-time performance drops through 3 to 6 pm on weekdays; weekends are steadier.
 - **Delay carries from trip to trip.** On route 127, the afternoon buses left their first stop already late on every trip: the delay came from the trip before, and with no slack at the end of the line it never cleared.
-- **Most afternoon lateness is inherited, not created on the road.** Weekday trips starting 3 to 6 pm finish about 2 minutes later than midday trips. 57% of that gap is already there at the first timepoint, carried in from the bus's previous trip; 32% builds gradually along the route; only 11% comes from 22 hotspot stretches, though the worst of those (route 051 west of Westmount, 009 into Northgate) lose several minutes more in the afternoon.
+- **Most afternoon lateness is there before the trip starts.** Weekday trips starting 3 to 6 pm finish about 2 minutes later than midday trips. 57% of that gap is already there at the first timepoint; 32% builds gradually along the route; only 11% comes from 22 hotspot stretches, though the worst of those (route 051 west of Westmount, 009 into Northgate) lose several minutes more in the afternoon.
+- **Short layovers pass delay on.** When a bus arrives late with under 5 minutes before its next trip, 76% of that lateness carries into the next trip; with 10 to 15 minutes, 34% does. About half of the lateness afternoon trips start with comes from the previous trip; the other half is added at the terminal.
 - **Bunching is concentrated.** Network-wide it is rare, but on the most bunched trunk routes about one bus in ten leaves on the tail of the one in front.
 
 The measurement was checked against ETS's own records: across 1.71 million departures, the GPS-inferred times sit a median of **8.8 s** from the departure times ETS reports, and 71.8% are within 60 s.
@@ -54,9 +55,24 @@ The afternoon finishes 115 s later than midday: 65 s (57%) carried in, 37 s (32%
 
 ![Why page](docs/img/why.png)
 
+### How much recovery time helps
+
+Carried-in lateness can be traced further by linking each trip to the same bus's previous trip that day. About 3 in 4 weekday trips link (29,186): the previous trip ended within 400 m of where this one starts, 0 to 60 minutes earlier by schedule.
+
+| Scheduled layover after a late arrival | Late arrivals | Lateness carried into the next trip |
+|---|---|---|
+| Under 5 min | 4,053 | 76% |
+| 5 to 10 min | 5,113 | 52% |
+| 10 to 15 min | 2,186 | 34% |
+| 15 to 30 min | 956 | 21% |
+
+Of the lateness weekday afternoon trips start with, 47% comes **from the previous trip** (what its lateness could still pass on after the layover) and 53% is **added at the terminal**: the bus had time to recover but still left late. Longer layovers absorb delay, but they cost buses and operators, and they address only about half of starting lateness; the rest points to terminal operations (driver changes, holds, late pull-outs), which GPS data cannot separate.
+
+![Recovery page](docs/img/recovery.png)
+
 ## Dashboard
 
-Eight pages; six are on the route-line navigation bar, and Why and Coverage are linked from the When and Where pages:
+Nine pages; six are on the route-line navigation bar, and Why, Recovery and Coverage are linked from the When, Why and Where pages:
 
 | Page | Question |
 |---|---|
@@ -66,6 +82,7 @@ Eight pages; six are on the route-line navigation bar, and Why and Coverage are 
 | Where | Where along a route does delay start and build? (stop-level delay map) |
 | Stories | Route 56 bunching at Century Park; route 127's carried-over delay |
 | Why | Where does afternoon lateness come from: the trip before, specific stretches, or the whole route? |
+| Recovery | How much layover it takes to absorb a late arrival, and how much starting lateness comes from the previous trip |
 | Coverage | Which neighbourhoods are within a 5-minute walk of frequent service? |
 | About | How the numbers were measured and validated, feed uptime, and every data issue found |
 
@@ -171,17 +188,21 @@ If a tracked bus has no recorded passage at a stop, the pair around it is droppe
 
 Only timepoints are used: ETS schedules every stop to the whole minute and only timepoints carry real scheduled times, so stop-to-stop changes between other stops are rounding. Delay is measured as lateness (early counts as 0), so a bus that runs early and then holds at a timepoint or transit centre is not counted as gaining delay. A weekday trip counts if it was timed at its first timepoint and at 80% or more of its departure timepoints; it is banded by its scheduled start. A stretch between consecutive timepoints is a **hotspot** if, over 30 or more trips, it gains at least 15 s on average and at least 15 s per scheduled minute; stretches with fewer trips are reported separately as unclassified. Judging per scheduled minute matters: by total seconds alone, long express stretches look like hotspots just for being long.
 
+#### Recovery time
+
+Each weekday trip timed leaving its first stop is linked to the previous trip run by the same vehicle that day. The previous trip's end lateness is taken at its final stop, or at its last timed stop within three stops of the end (only 15% of final arrivals are timed); its scheduled end is projected to the final stop. From the previous trip = min(start lateness, max(previous end lateness minus scheduled layover, 0)); added at the terminal = the rest. A vehicle's first trip of the day is reported separately as leaving the garage. `sql/reports/recovery.sql` reports the same split with a breakdown of why trips were not linked.
+
 ### Stage 3: Tableau extracts
 
 ```bash
 python -m analysis.export --to YYYY-MM-DD
 ```
 
-Writes ETS-only CSVs to `exports/` (network summary and by day, routes, route × weekday × hour, stop delays with coordinates, route lines, a two-layer map table, bus spacing at timepoints and transit centres, every scheduled trip's delivery status, stop-by-stop passages for the story routes, and the delay split by route and time band with its timepoint-to-timepoint segments drawn along the route lines), plus a partner-agency summary and a generated data dictionary in `exports/README.md`. Routes are labelled Regular, Express (number ends in X) or School (600-series specials). Each file carries counts alongside percentages so Tableau can aggregate correctly. The CSVs are regenerated rather than committed.
+Writes ETS-only CSVs to `exports/` (network summary and by day, routes, route × weekday × hour, stop delays with coordinates, route lines, a two-layer map table, bus spacing at timepoints and transit centres, every scheduled trip's delivery status, stop-by-stop passages for the story routes, the delay split by route and time band with its timepoint-to-timepoint segments drawn along the route lines, and the recovery split and layover carry-over by route and time band), plus a partner-agency summary and a generated data dictionary in `exports/README.md`. Routes are labelled Regular, Express (number ends in X) or School (600-series specials). Each file carries counts alongside percentages so Tableau can aggregate correctly. The CSVs are regenerated rather than committed.
 
 ### Stage 4: Dashboard
 
-`dashboard/` holds the Tableau theme: `make_backgrounds.py` draws the eight page backgrounds (1400 × 1000, City of Edmonton blue, route-line navigation), `LAYOUT.md` gives the position of every chart and control, and `Preferences.tps` adds the colour palettes to Tableau.
+`dashboard/` holds the Tableau theme: `make_backgrounds.py` draws the nine page backgrounds (1400 × 1000, City of Edmonton blue, route-line navigation), `LAYOUT.md` gives the position of every chart and control, and `Preferences.tps` adds the colour palettes to Tableau.
 
 ```bash
 python dashboard/make_backgrounds.py
@@ -240,3 +261,4 @@ docs/           data-quality report and dashboard screenshots
 ## Data source
 
 ETS GTFS and GTFS Realtime feeds, and the 2021 Federal Census neighbourhood boundaries and population, all from City of Edmonton Open Data, used under the City's open data licence. This is an independent analysis and is not affiliated with the City of Edmonton or Edmonton Transit Service.
+
